@@ -29,3 +29,10 @@ SEED = 42
 USE_GPU = False                  # xgboost / catboost only
 DROP_COLS: list = []             # leaks, raw ids, columns forbidden by the rules
 MAX_SUBMISSIONS = 10
+
+# --- Images (leave IMAGE_DIR = None for purely tabular data) ---
+IMAGE_DIR = None                 # folder with the images, relative to DATA_DIR (e.g. "images")
+IMAGE_COL = None                 # column holding the file name/path; None -> files named "<id>.<ext>"
+IMAGE_BACKBONE = "convnext_tiny.fb_in1k"   # timm model; GPU: try "vit_small_patch14_dinov2.lvd142m"
+IMAGE_PCA = 64                   # reduce embeddings to N dims (None = keep all)
+IMAGE_FEATURES: list = []        # embedding files produced by `hk.run embed`, merged automatically

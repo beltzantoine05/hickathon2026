@@ -1,0 +1,7 @@
+# Only if the data contains images. Install TONIGHT (torch is a large download).
+# CPU-only machine:  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# GPU machine:       pip install torch torchvision   (pick the CUDA build from pytorch.org)
+torch
+torchvision
+timm>=1.0
+pillow

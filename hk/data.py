@@ -49,6 +49,24 @@ def _load(name: str, nrows: int | None) -> pd.DataFrame:
     return df
 
 
+def attach_images(df: pd.DataFrame, split: str, live: bool = False) -> pd.DataFrame:
+    """Merge image embeddings listed in config.IMAGE_FEATURES (precomputed, or recomputed if live)."""
+    for name in C.IMAGE_FEATURES:
+        if live:
+            from .images import live_features
+            emb = live_features(df, name)
+        else:
+            emb = pd.read_parquet(C.ART_DIR / "features" / f"{name}_{split}.parquet")
+        if C.ID_COL:
+            emb = emb.set_index("_key").reindex(df[C.ID_COL].to_numpy())
+        else:
+            emb = emb.drop(columns="_key").iloc[: len(df)]
+        emb = emb.drop(columns="_key", errors="ignore").reset_index(drop=True)
+        emb.columns = [f"{name}__{c}" for c in emb.columns]
+        df = pd.concat([df.reset_index(drop=True), emb], axis=1)
+    return df
+
+
 def load_train(nrows: int | None = None) -> pd.DataFrame:
     """Train features with the target column attached."""
     df = _load(C.TRAIN_FILE, nrows)
@@ -59,11 +77,16 @@ def load_train(nrows: int | None = None) -> pd.DataFrame:
         else:
             col = C.TARGET if C.TARGET in y.columns else y.columns[-1]
             df[C.TARGET] = y[col].to_numpy()[: len(df)]
-    return df
+    return attach_images(df, "train")
 
 
-def load_test(nrows: int | None = None) -> pd.DataFrame:
-    return _load(C.TEST_FILE, nrows)
+def load_raw_train(nrows: int | None = None) -> pd.DataFrame:
+    """Train table without image embeddings (used to compute them)."""
+    return _load(C.TRAIN_FILE, nrows)
+
+
+def load_test(nrows: int | None = None, live_images: bool = False) -> pd.DataFrame:
+    return attach_images(_load(C.TEST_FILE, nrows), "test", live=live_images)
 
 
 def test_ids(df_test: pd.DataFrame) -> np.ndarray:

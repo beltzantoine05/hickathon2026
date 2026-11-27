@@ -11,6 +11,8 @@
   fit-full  --model lgbm [--fs base] [--params tuned] [--iters N]   final model -> artifacts/models/
   predict   --model-file F [--nrows N] [--out F]                    inference only (used live)
   assess    [--model-file F] [--nrows 10000]                        code-assessment dry run
+  image-profile [--nrows N]      images: counts, sizes, contact sheet -> artifacts/reports/
+  embed     [--backbone NAME] [--nrows N]   images -> frozen-backbone embeddings (+PCA) as features
 """
 from __future__ import annotations
 
@@ -137,11 +139,11 @@ def cmd_fit_full(a):
     print(f"==> {path}  ({iters} iterations, {time.time() - t0:.0f}s)")
 
 
-def predict_file(model_file: str, nrows: int | None = None) -> pd.DataFrame:
-    """Inference path: raw test file -> features -> predictions -> submission frame."""
+def predict_file(model_file: str, nrows: int | None = None, live_images: bool = False) -> pd.DataFrame:
+    """Inference path: raw test file (and raw images if live_images) -> features -> predictions."""
     from .submit import build_frame
     bundle = joblib.load(model_file)
-    te = load_test(nrows)
+    te = load_test(nrows, live_images=live_images)
     Xt = build(features_only(te), bundle["fs"]).reindex(columns=bundle["columns"])
     Xt = apply_dtypes(Xt, bundle["dtypes"])
     return build_frame(test_ids(te), bundle["model"].predict(Xt))
@@ -162,10 +164,34 @@ def cmd_assess(a):
         ns = argparse.Namespace(model="lgbm", fs="base", params=None, iters=200, nrows=a.nrows)
         cmd_fit_full(ns)
         model_file = str(C.ART_DIR / "models" / "lgbm_base.joblib")
-    sub = predict_file(model_file, a.nrows)
+    sub = predict_file(model_file, a.nrows, live_images=bool(C.IMAGE_FEATURES))
     assert len(sub) > 0 and not sub.isna().any().any(), "empty output or NaN predictions"
     print(sub.head().to_string(index=False))
     print(f"==> ASSESSMENT DRY RUN OK: {len(sub)} rows in {time.time() - t0:.1f}s")
+
+
+def cmd_embed(a):
+    from .data import _load
+    from .images import build_embeddings
+    name = build_embeddings(_load(C.TRAIN_FILE, a.nrows), _load(C.TEST_FILE, a.nrows),
+                            backbone=a.backbone, batch_size=a.batch_size)
+    print(f"Next: IMAGE_FEATURES = [\"{name}\"] in hk/config.py, then cv as usual.")
+
+
+def cmd_image_profile(a):
+    from .data import _load, _read
+    from .images import image_profile
+    tr = _load(C.TRAIN_FILE, a.nrows)
+    y = None
+    if C.TARGET in tr.columns:
+        y = tr[C.TARGET]
+    elif C.TARGET_FILE:
+        y = _read(C.TARGET_FILE, a.nrows).iloc[:, -1]
+    text = image_profile(tr, y)
+    out = C.ART_DIR / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "images_profile.md").write_text(text)
+    print(text)
 
 
 def main():
@@ -209,6 +235,11 @@ def main():
     s = add("assess", cmd_assess)
     s.add_argument("--model-file", default=None)
     s.set_defaults(nrows=10000)
+
+    add("image-profile", cmd_image_profile)
+    s = add("embed", cmd_embed)
+    s.add_argument("--backbone", default=None)
+    s.add_argument("--batch-size", type=int, default=64)
 
     a = p.parse_args()
     a.fn(a)
