@@ -1,0 +1,9 @@
+data/*
+!data/.gitkeep
+artifacts/
+logs/*
+!logs/.gitkeep
+scratch/
+__pycache__/
+*.joblib
+.env
