@@ -16,6 +16,7 @@ Méthode :
    - Modèles : diversité lgbm / xgb / cat, différents feature sets, plusieurs seeds, learning rate plus bas pour le final, paramètres tunés sur sous-échantillon.
    - Ensemble : hill climbing ou stacking sur OOF (même folds), moyenne de seeds.
    - Classification : optimisation du seuil ou des poids de classes selon la métrique.
+   - Images (voir `reference/IMAGES.md`) : embeddings de backbones gelés + GBDT/linéaire d'abord, comparaison de 2-3 backbones (DINOv2 sur GPU), puis fine-tuning timeboxé si GPU, TTA, blend des familles. Arbitre toujours avec le coût de l'inférence live sur CPU.
 4. Soumissions : recommande de soumettre seulement pour calibrer (1re soumission) ou si le gain en CV dépasse nettement le bruit ; garde 2 soumissions pour la fin. Pour le choix final, privilégie la robustesse (blend diversifié) au meilleur LB public.
 
 Réponse : moins de 300 mots, tableau des expériences priorisées, puis une ligne « à lancer maintenant ».

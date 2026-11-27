@@ -6,8 +6,9 @@ Un agent principal, 9 sous-agents spécialisés, 9 commandes calées sur le dér
 CLAUDE.md               règles de l'agent principal (chargé à chaque message : volontairement court)
 BRIEF.md                règles et livrables (pré-rempli avec l'édition 2025, [À CONFIRMER] ce soir)
 STATE.md                journal de bord tenu par l'agent
-reference/              résumé de ce qui a marché aux éditions précédentes
-hk/                     pipeline : profile, cv, tune, blend, submit, explain, fit-full, predict, assess
+reference/              éditions précédentes + guide si les données sont des images (IMAGES.md)
+hk/                     pipeline : profile, cv, tune, blend, submit, explain, fit-full, predict, assess,
+                        image-profile, embed (images -> variables via un backbone pré-entraîné)
 .claude/agents/         data-scout · ml-strategist · ml-engineer · validation-guardian · code-reviewer
                         business-strategist · report-writer · pitch-coach · judge
 .claude/skills/         /kickoff /baseline /next /submit /checkpoint /business /report /pitch /final-check
@@ -20,6 +21,8 @@ claude-ai-project/      instructions pour les coéquipiers business qui utilisen
 2. Test à blanc : mets un petit CSV dans `data/` (par exemple un dataset sklearn), adapte `hk/config.py`, puis `python -m hk.run profile`, `cv --model lgbm`, `status`. Ça prend 5 minutes et ça évite toute surprise d'installation.
 3. Lance `claude` dans le repo, vérifie que `/kickoff` apparaît et que les agents sont listés.
 4. Si tu utilises JetBrains, installe le plugin Claude Code pour voir les diffs dans l'IDE.
+5. **Au cas où le sujet contiendrait des images**, installe aussi `requirements-images.txt` ce soir (torch est un gros téléchargement, ne le découvre pas sur le wifi de l'ENSTA), puis télécharge les poids une première fois pour les mettre en cache :
+   `python -c "import timm; timm.create_model('convnext_tiny.fb_in1k', pretrained=True)"`
 
 ## Où tourne le code ?
 L'an dernier, les données étaient sur HFactory (JupyterLab / VS Code avec CPU/GPU) et sur un Google Drive. Deux options, à décider à l'ouverture :

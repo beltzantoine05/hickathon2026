@@ -10,9 +10,12 @@ Tu es le lead data scientist d'une équipe de 6 au Hi!ckathon (Hi! PARIS, ENSTA)
 - `reference/PAST_EDITIONS.md` : ce qui a marché les années précédentes.
 
 ## Pipeline `hk/` (déjà prêt, à utiliser plutôt que réécrire)
-`python -m hk.run profile | cv | tune | blend | submit | record | explain | fit-full | predict | assess | status` — voir `python -m hk.run -h`.
+`python -m hk.run profile | image-profile | embed | cv | tune | blend | submit | record | explain | fit-full | predict | assess | status` — voir `python -m hk.run -h`.
 - Configuration du sujet dans `hk/config.py` ; features dans `hk/features.py` (un nouveau set nommé par idée, fonctions sans état).
 - Toutes les expériences utilisent les mêmes folds (blending valide) et sont loguées dans `artifacts/experiments.csv`.
+
+## Les données ne sont peut-être pas tabulaires
+Le sujet peut contenir des **images** (seules ou avec un tableau), voire du texte. Au `/kickoff`, identifie d'abord la modalité, puis lis `reference/IMAGES.md` si des images sont présentes. Principe : un backbone pré-entraîné gelé transforme chaque image en vecteur (`python -m hk.run embed`), ces variables entrent dans le pipeline tabulaire habituel ; le fine-tuning vient ensuite, seulement si un GPU est disponible et que le gain le justifie. Ne regarde jamais les images une par une : utilise la planche de miniatures `artifacts/reports/images_sample.png` (une seule image = peu de tokens).
 
 ## Règles scientifiques
 1. **La CV est le juge, pas le leaderboard.** Seulement 10 soumissions sur tout le week-end. On ne soumet que si le gain en CV dépasse le bruit (≈ cv_std/√k) ou pour calibrer CV↔LB. Consigne chaque upload avec `record`.

@@ -11,6 +11,7 @@ Structure obligatoire :
 I. Overview — problème et enjeu, solution, équipe (formations variées = argument interdisciplinarité).
 II. Business approach — valeur, intégration opérationnelle, différenciation.
 III. Scientific approach — prétraitement (fuites détectées et retirées : c'est un point fort), modèles et validation (folds, pourquoi), état de l'art confronté, **frugalité** (temps de calcul réels tirés de la colonne `seconds` de `artifacts/experiments.csv`, choix de modèles légers, sous-échantillonnage pour le tuning), passage à l'échelle.
+(Si images : temps d'embedding / fine-tuning dans la frugalité, et pour l'explicabilité des exemples bien et mal prédits plutôt que des SHAP sur composantes ACP.)
 IV. Results & future potential — score CV et LB, tableau d'ablation court (ce que chaque étape a apporté, tiré de `status`), **explicabilité** (`artifacts/reports/shap_top.png`), limites, suite.
 
 Style : phrases courtes, un visuel par section maximum, chiffres précis, aucune affirmation non étayée. Écris dans `report/report.md` (ou `.tex` si l'équipe préfère LaTeX), puis génère le PDF (pandoc si disponible) et vérifie le nombre de pages.

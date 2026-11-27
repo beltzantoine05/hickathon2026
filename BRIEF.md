@@ -13,6 +13,7 @@
 ## Sujet
 - Thème 2026 : [À REMPLIR À L'OUVERTURE]
 - Données : [fichiers, taille, nb de lignes / colonnes, dictionnaire des variables]
+- **Modalité** : [tabulaire / images / images + tableau / texte] — si images : nombre, taille, format, lien image ↔ ligne (colonne ou nom de fichier = id)
 - Tâche 1 (prédiction) : [cible, type, **métrique**]
 - Tâche 2 (innovation) : [liste des problématiques imposées — en 2025, il fallait en choisir une parmi 4]
 
