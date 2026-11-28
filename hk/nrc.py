@@ -44,6 +44,14 @@ PROCEDURE = {"amendment", "amendments", "bill", "clause", "order", "motion", "co
              "amendement", "amendements", "commission", "article", "alinéa", "séance", "scrutin", "rapporteur",
              "favorable", "défavorable", "sagesse", "adopté", "adoptée", "défendu"}
 MAX_SCOPE = 8
+# "C+" : extended register list (thanks / praise formulas, UK & US titles, floor procedure) — words only, no scores
+COURTESY_PLUS = {"thank", "thanks", "thanked", "thanking", "commend", "commended", "congratulate", "congratulations",
+                 "grateful", "gratitude", "pleased", "pleasure", "welcome", "welcomed", "kind", "kindly", "appreciate",
+                 "noble", "lord", "lords", "baroness", "baron", "minister", "secretary", "senator", "senators",
+                 "representative", "congressman", "congresswoman", "gentlewoman", "chairwoman", "ranking", "majesty",
+                 "vote", "votes", "voted", "voting", "resolution", "pursuant", "floor", "debate", "proceed", "proceedings",
+                 "rule", "rules", "minutes", "seconds", "amend", "amended", "question", "questions", "point",
+                 "remercie", "remercier", "remerciements", "félicite", "féliciter", "bienvenue", "plaisir", "vote", "votes"}
 
 
 def download() -> None:
@@ -106,7 +114,7 @@ def _fr_lookup(tok: str, lex: dict, stem: bool = False):
 
 
 def speech_scores(text: str, lang: str, skip_courtesy: bool = True, clause_negation: bool = True,
-                  negation: bool = True, fr_stem: bool = False) -> tuple[float, int]:
+                  negation: bool = True, fr_stem: bool = False, extra_skip: frozenset = frozenset()) -> tuple[float, int]:
     """Mean valence of the lexicon words of one speech (negated words flipped around 0.5) and their count."""
     uni, mwe, fr_uni = lexicons()
     toks = TOKEN.findall(str(text).lower())
@@ -126,7 +134,7 @@ def speech_scores(text: str, lang: str, skip_courtesy: bool = True, clause_negat
         v, step = None, 1
         if lang == "en" and i + 1 < len(toks) and f"{t} {toks[i + 1]}" in mwe:
             v, step = mwe[f"{t} {toks[i + 1]}"], 2
-        elif skip_courtesy and (t in COURTESY or t in PROCEDURE):
+        elif skip_courtesy and (t in COURTESY or t in PROCEDURE or t in extra_skip):
             v = None
         elif lang == "en":
             v = uni.get(t.replace("'s", ""))

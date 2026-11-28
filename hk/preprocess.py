@@ -27,7 +27,7 @@ STATS_PATH = C.ROOT / "hk" / "assets" / "text_stats.joblib"
 # Duplicate counts (1M entries, analysis only: dup_count is excluded from the features) stay out of git.
 DUP_PATH = C.ART_DIR / "preprocess" / "dup_counts.joblib"
 STATS_VERSION = 1
-PREP_VERSION = "3n"   # 3n: + hot_share (arousal) next to own_V_* / vader_f   # bump when prepare_frame adds columns (invalidates artifacts/cache)
+PREP_VERSION = "4n"   # 3n: + hot_share (arousal) next to own_V_* / vader_f   # bump when prepare_frame adds columns (invalidates artifacts/cache)
 GLOVE = [f"glove_mean_{i:02d}" for i in range(50)]
 SOURCES = ["assemblee", "senat", "uk_commons", "us_congress"]
 FRENCH = {"assemblee", "senat"}
@@ -152,7 +152,7 @@ def add_own_nrc(df: pd.DataFrame) -> pd.DataFrame:
         import sys   # silent fallback would change the valence recipes (corr ~0.94 with the real ones): make it visible
         print("WARNING hk.preprocess: NRC VAD lexicons missing (data/external) -> own_V_* / vader_f = NaN, "
               "valence recipes using them degrade. Run: python -m hk.nrc download", file=sys.stderr)
-        for c in ("own_V_p", "own_n_p", "own_V_f", "own_n_f", "own_V_s", "own_n_s", "vader_f"):
+        for c in ("own_V_p", "own_n_p", "own_V_f", "own_n_f", "own_V_s", "own_n_s", "vader_f", "own_V_c", "own_n_c"):
             df[c] = np.nan
         return df
     p = nrc.score_frame(df, skip_courtesy=False)
@@ -164,6 +164,9 @@ def add_own_nrc(df: pd.DataFrame) -> pd.DataFrame:
     df["own_V_s"], df["own_n_s"] = st["own_V"].astype("float32"), st["own_n"].astype("float32")
     # VADER (NLTK, rule-based) compound on English speeches, courtesy/procedure words removed from its lexicon
     df["vader_f"] = nrc.vader_frame(df).astype("float32")
+    # English measure with the extended register list C+ (thanks/praise formulas, titles, floor procedure)
+    cp = nrc.score_frame(df, skip_courtesy=True, extra_skip=frozenset(nrc.COURTESY_PLUS))
+    df["own_V_c"], df["own_n_c"] = cp["own_V"].astype("float32"), cp["own_n"].astype("float32")
     return df
 
 

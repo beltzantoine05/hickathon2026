@@ -146,6 +146,49 @@ def score2(df: pd.DataFrame) -> np.ndarray:
     return (s - st["s"][0]) / st["s"][1] + GLOVE_WEIGHT * (g - st["g"][0]) / st["g"][1]
 
 
+# ---------------------------------------------------------------- v3 ("swap"): s10 without VADER, English with C+
+ASSET3 = C.ROOT / "hk" / "assets" / "valence_nrc3.json"
+
+
+def _shrunk3(df: pd.DataFrame, mu: float) -> np.ndarray:
+    """As _shrunk2 but English rows use the extended register filter C+ (own_V_c) and no VADER."""
+    share = _f(df, "ctx_negation_scope_hit_fraction")
+    v_neg = df["ctx_negation_scope_valence_mean"].fillna(0.5).to_numpy(dtype="float64")
+    m = _f(df, "nrc_V_mean") - 2 * share * (v_neg - 0.5)
+    n = np.expm1(_f(df, "nrc_hit_count_log"))
+    fr = df["source"].astype(str).isin(FRENCH).to_numpy()
+    vs, ns = _f(df, "own_V_s"), _f(df, "own_n_s")
+    ok = fr & np.isfinite(vs) & (ns > 0)
+    m[ok] = (n[ok] * m[ok] + ns[ok] * vs[ok]) / (n[ok] + ns[ok]); n[ok] = n[ok] + ns[ok]
+    vc, nc = _f(df, "own_V_c"), _f(df, "own_n_c")
+    ok = ~fr & np.isfinite(vc) & (nc > 0)
+    m[ok], n[ok] = vc[ok], nc[ok]
+    s = (n * m + K * mu) / (n + K)
+    inten = np.nan_to_num(_f(df, "ctx_intensifier_scope_hit_fraction"))
+    return s + 0.5 * inten * (s - mu)
+
+
+def fit3() -> dict:
+    from .data import _load
+    from .lexglove import score as lexglove_score
+    df = _load(C.TEST_FILE, None)
+    share = _f(df, "ctx_negation_scope_hit_fraction")
+    mu = float(np.nanmean(_f(df, "nrc_V_mean") - 2 * share * (df["ctx_negation_scope_valence_mean"].fillna(0.5).to_numpy() - 0.5)))
+    s, g = _shrunk3(df, mu), lexglove_score(df, "V")
+    st = {"mu": mu, "s": (float(np.nanmean(s)), float(np.nanstd(s))), "g": (float(np.nanmean(g)), float(np.nanstd(g)))}
+    ASSET3.write_text(json.dumps(st, indent=1))
+    return st
+
+
+def score3(df: pd.DataFrame) -> np.ndarray:
+    from .lexglove import score as lexglove_score
+    st = json.loads(ASSET3.read_text())
+    s = _shrunk3(df, st["mu"])
+    s = np.where(np.isfinite(s), s, st["s"][0])
+    g = lexglove_score(df, "V")
+    return (s - st["s"][0]) / st["s"][1] + GLOVE_WEIGHT * (g - st["g"][0]) / st["g"][1]
+
+
 if __name__ == "__main__":
-    fit(); fit2()
+    fit(); fit2(); fit3()
     print(f"==> {ASSET} + {ASSET2}")

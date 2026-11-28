@@ -122,6 +122,11 @@ def _valence_nrc(df) -> np.ndarray:
     return score(df)
 
 
+def _valence_nrc3(df) -> np.ndarray:
+    from .valence_nrc import score3
+    return score3(df)
+
+
 def _valence_nrc2(df) -> np.ndarray:
     from .valence_nrc import score2
     return score2(df)
@@ -162,6 +167,8 @@ RECIPES: dict[str, dict] = {
         "negint_glove_fr": lambda df: _valence_nrc(df),
         # + French Snowball stems + English courtesy filter + VADER (NLTK) as 2nd English instrument
         "negint_glove_fr2": lambda df: _valence_nrc2(df),
+        # "swap": s10 without VADER, English measure with the extended register list C+ (hk/valence_nrc.py score3)
+        "negint_glove_fr3": lambda df: _valence_nrc3(df),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
