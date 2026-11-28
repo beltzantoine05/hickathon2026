@@ -15,8 +15,19 @@ def _labels(p: np.ndarray, task: str) -> np.ndarray:
     return p
 
 
+def ccc(y: np.ndarray, p: np.ndarray) -> float:
+    """Lin's concordance correlation coefficient: 2 cov / (var_y + var_p + (mean_y - mean_p)^2).
+
+    Equals the Pearson correlation times a bias factor, so it also penalizes wrong mean and scale.
+    """
+    y, p = np.asarray(y, dtype="float64"), np.asarray(p, dtype="float64")
+    cov = ((y - y.mean()) * (p - p.mean())).mean()
+    return float(2 * cov / (y.var() + p.var() + (y.mean() - p.mean()) ** 2))
+
+
 # name -> (function(y, pred, task), greater_is_better)
 METRICS = {
+    "ccc": (lambda y, p, t: ccc(y, p), True),
     "rmse": (lambda y, p, t: float(np.sqrt(M.mean_squared_error(y, p))), False),
     "mse": (lambda y, p, t: M.mean_squared_error(y, p), False),
     "mae": (lambda y, p, t: M.mean_absolute_error(y, p), False),
