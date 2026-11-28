@@ -102,6 +102,11 @@ def _arousal_composite(df) -> np.ndarray:
     return score(df)
 
 
+def _arousal_dom(df) -> np.ndarray:
+    from .arousal_dom import score
+    return score(df)
+
+
 def _arousal_sentence(df) -> np.ndarray:
     from .arousal_sentence import score
     return score(df)
@@ -137,6 +142,8 @@ RECIPES: dict[str, dict] = {
         "sentence": lambda df: _arousal_sentence(df),
         # 5 label-free signals (lexicon, GloVe semantics, ! and ?, intensity, -procedural), unit weights
         "composite": lambda df: _arousal_composite(df),
+        # composite + shrunk lexicon dominance (within chamber) as 6th signal, hk/arousal_dom.py
+        "composite_dom": lambda df: _arousal_dom(df),
     },
 }
 
