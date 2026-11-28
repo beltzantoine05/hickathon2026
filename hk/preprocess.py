@@ -174,6 +174,8 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
                            else pd.Series(1, index=df.index)).astype("float32")
         n_words = np.expm1(df["log_n_words"])
         df["is_procedural"] = (text.str.lower().str.contains(PROCEDURAL_RE) & (n_words <= PROCEDURAL_MAX_WORDS)).astype("int8")
+        from .hot_emotions import hot_share   # NRC EmoLex hot emotions; NaN if the (non-redistributable) lexicon is absent
+        df["hot_share"] = hot_share(text, df["source"] if "source" in df.columns else None).astype("float32")
         df = df.drop(columns="clean_text")
     # --- GloVe: all-zero vector = missing measurement, not a neutral speech
     g = df[GLOVE].to_numpy(dtype="float32")
