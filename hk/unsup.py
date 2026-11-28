@@ -80,6 +80,11 @@ def arousal_intensity(df) -> np.ndarray:
     return _z(eb("A", 30)(df)) + 0.3 * _z(df["ctx_high_arousal_fraction"].to_numpy(dtype="float64"))
 
 
+def _lexglove(axis: str, df) -> np.ndarray:
+    from .lexglove import score
+    return score(df, axis)
+
+
 RECIPES: dict[str, dict] = {
     "valence": {
         "nrc_raw": _col("nrc_V_mean"),          # lexicon mean on the whole speech (LB 0.27)
@@ -87,6 +92,8 @@ RECIPES: dict[str, dict] = {
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
+        # 5 lexicon judges, each shrunk (K=30) towards a GloVe-predicted prior, z-averaged (hk/lexglove.py)
+        "lex_glove": lambda df: _lexglove("V", df),
     },
     "arousal": {
         "nrc_raw": _col("nrc_A_mean"),          # LB 0.13
@@ -94,6 +101,7 @@ RECIPES: dict[str, dict] = {
         "eb30_src": eb("A", 30, per_source=True),
         "intensity": arousal_intensity,
         "qmid": quantile_mid("A"),
+        "lex_glove": lambda df: _lexglove("A", df),
     },
 }
 
