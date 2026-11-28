@@ -107,6 +107,16 @@ def _arousal_dom(df) -> np.ndarray:
     return score(df)
 
 
+def _valence_mix(df) -> np.ndarray:
+    from .valence_mix import score
+    return score(df)
+
+
+def _valence_sentence(df) -> np.ndarray:
+    from .valence_sentence import score
+    return score(df)
+
+
 def _arousal_sentence(df) -> np.ndarray:
     from .arousal_sentence import score
     return score(df)
@@ -124,6 +134,10 @@ RECIPES: dict[str, dict] = {
         # k = word-level variance / true between-speech variance, estimated without target (STATE 28/11 16h30)
         "eb_mom": eb("V", 11),
         "negint": valence_negint(11),
+        # negint + sentence cues: questions (-), negation density (-), thanks (+)  (hk/valence_sentence.py)
+        "negint_sentence": lambda df: _valence_sentence(df),
+        # negint + 0.75 x GloVe "overall meaning" prior, weight motivated by LB-implied correlations (hk/valence_mix.py)
+        "negint_glove": lambda df: _valence_mix(df),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
