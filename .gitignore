@@ -7,3 +7,6 @@ scratch/
 __pycache__/
 *.joblib
 .env
+
+# frozen target-free statistics needed by the live assessment
+!hk/assets/text_stats.joblib

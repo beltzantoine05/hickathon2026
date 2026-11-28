@@ -22,7 +22,10 @@ import pandas as pd
 
 from . import config as C
 
-STATS_PATH = C.ART_DIR / "preprocess" / "text_stats.joblib"
+# Light frozen statistics, tracked in git so a fresh clone can run the live assessment.
+STATS_PATH = C.ROOT / "hk" / "assets" / "text_stats.joblib"
+# Duplicate counts (1M entries, analysis only: dup_count is excluded from the features) stay out of git.
+DUP_PATH = C.ART_DIR / "preprocess" / "dup_counts.joblib"
 STATS_VERSION = 1
 GLOVE = [f"glove_mean_{i:02d}" for i in range(50)]
 SOURCES = ["assemblee", "senat", "uk_commons", "us_congress"]
@@ -79,7 +82,7 @@ def fit_stats() -> dict:
     rng = np.random.default_rng(C.SEED)
     st: dict = {"version": STATS_VERSION}
 
-    st["dup_counts"] = df["text_group"].value_counts()
+    dup_counts = df["text_group"].value_counts()
     st["src_mean"] = df.groupby("source")[A_SOURCE_Z].mean()
     st["src_std"] = df.groupby("source")[A_SOURCE_Z].std().replace(0, 1)
     st["src_min_year"] = pd.to_datetime(df["date"], errors="coerce").dt.year.groupby(df["source"]).min()
@@ -101,7 +104,7 @@ def fit_stats() -> dict:
     year = pd.to_datetime(df["date"], errors="coerce").dt.year.to_numpy()
     st["src_year_centroid"] = {(s, int(y)): centroid((df["source"].to_numpy() == s) & (year == y))
                                for s in SOURCES for y in np.unique(year[(df["source"].to_numpy() == s) & ~np.isnan(year)])}
-    frequent = df["text_group"].map(st["dup_counts"]).to_numpy() >= 10
+    frequent = df["text_group"].map(dup_counts).to_numpy() >= 10
     st["procedural_centroid"] = centroid(frequent)
 
     idx = rng.choice(np.flatnonzero(ok), min(300_000, ok.sum()), replace=False)
@@ -111,18 +114,29 @@ def fit_stats() -> dict:
 
     STATS_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(st, STATS_PATH)
+    DUP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(dup_counts, DUP_PATH)
     load_stats.cache_clear()
+    load_dup_counts.cache_clear()
     return st
 
 
 @lru_cache(maxsize=1)
 def load_stats() -> dict:
-    """Frozen statistics (fitted on first use if the file is missing or outdated)."""
+    """Frozen statistics. Refitted only if the file is missing/outdated AND the full data is available."""
     if STATS_PATH.exists():
         st = joblib.load(STATS_PATH)
         if st.get("version") == STATS_VERSION:
             return st
+    if not (C.DATA_DIR / "parquet" / "x_train_final.parquet").exists():
+        raise FileNotFoundError(f"{STATS_PATH} missing and no data/parquet to refit it: restore it from git.")
     return fit_stats()
+
+
+@lru_cache(maxsize=1)
+def load_dup_counts():
+    """Text-hash -> number of copies in train + test, or None if not computed (inference does not need it)."""
+    return joblib.load(DUP_PATH) if DUP_PATH.exists() else None
 
 
 # ---------------------------------------------------------------- applied at load time
@@ -155,7 +169,9 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
     if "clean_text" in df.columns:
         text = df["clean_text"].fillna("").astype(str)
         df["text_group"] = text_key(text)
-        df["dup_count"] = df["text_group"].map(st["dup_counts"]).fillna(1).astype("float32")
+        dup = load_dup_counts()
+        df["dup_count"] = (df["text_group"].map(dup).fillna(1) if dup is not None
+                           else pd.Series(1, index=df.index)).astype("float32")
         n_words = np.expm1(df["log_n_words"])
         df["is_procedural"] = (text.str.lower().str.contains(PROCEDURAL_RE) & (n_words <= PROCEDURAL_MAX_WORDS)).astype("int8")
         df = df.drop(columns="clean_text")
@@ -169,4 +185,4 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
 
 if __name__ == "__main__":
     s = fit_stats()
-    print(f"==> {STATS_PATH}  ({len(s['dup_counts']):,} distinct texts, {len(s['src_year_centroid'])} source-year centroids)")
+    print(f"==> {STATS_PATH}  ({len(s['src_year_centroid'])} source-year centroids) + {DUP_PATH}")

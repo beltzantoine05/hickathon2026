@@ -10,7 +10,10 @@ from . import config as C
 
 
 def _read(name: str, nrows: int | None = None, usecols=None) -> pd.DataFrame:
+    """Read a file given relative to data/, as an absolute path, or relative to the working directory."""
     path = C.DATA_DIR / name
+    if not path.exists() and Path(name).exists():
+        path = Path(name)
     if path.suffix == ".parquet":
         df = pd.read_parquet(path, columns=usecols)
         return df.head(nrows) if nrows else df
