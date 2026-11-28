@@ -178,3 +178,171 @@ def apply_dtypes(df: pd.DataFrame, dtypes: dict) -> pd.DataFrame:
         if col in df:
             df[col] = df[col].astype("object").astype(dt)
     return df
+
+
+
+ALIGNED_PAIRS = [
+    ("native_first_singular_density", "en_pronoun_i_density", "1sg"),
+    ("native_first_plural_density", "en_pronoun_we_density", "1pl"),
+    ("native_second_person_density", "en_pronoun_you_density", "2p"),
+    ("native_third_person_density", "en_pronoun_they_density", "3p"),
+    ("native_negations_density", "en_negation_density", "neg"),
+    ("native_obligation_density", "en_obligation_density", "oblig"),
+    ("native_certainty_density", "en_certainty_density", "cert"),
+    ("native_contrast_density", "en_contrast_density", "contrast"),
+    ("native_cause_density", "en_causal_density", "causal"),
+    ("native_conditional_density", "en_conditional_density", "cond"),
+    ("native_positive_frame_density", "en_positive_frame_density", "pos"),
+    ("native_negative_frame_density", "en_negative_frame_density", "neg_frame"),
+    ("native_address_density", "en_polite_address_density", "address"),
+    ("native_question_sentence_fraction", "en_question_sentence_fraction", "q_frac"),
+    ("native_exclamation_sentence_fraction", "en_exclamation_sentence_fraction", "excl_frac"),
+    ("native_word_bigram_repetition", "en_word_bigram_repetition", "bigram_rep"),
+]
+
+def extract_and_prune_fg_correlations(
+    df: pd.DataFrame,
+    aligned_pairs: list = ALIGNED_PAIRS,
+    threshold: float = 0.90,
+    method: str = "pearson",
+):
+    f_cols = [c for c in df.columns if c.startswith("native_")]
+    g_cols = [c for c in df.columns if c.startswith("en_")]
+    fg_cols = f_cols + g_cols
+
+    # 1. Extraction de toutes les paires > threshold
+    corr_mat = df[fg_cols].corr(method=method)
+    mask = np.triu(np.ones(corr_mat.shape, dtype=bool), k=1)
+    pairs = (
+        corr_mat.where(mask)
+        .stack()
+        .reset_index()
+        .rename(columns={"level_0": "feature_1", "level_1": "feature_2", 0: "corr"})
+    )
+    high_pairs = pairs[pairs["corr"] > threshold].sort_values("corr", ascending=False).reset_index(drop=True)
+
+    # 2. Identification des paires déjà moyennées dans build_fg_features -> Keep NONE
+    mean_map = {frozenset([nat, en]): f"fg_mean_{name}" for nat, en, name in aligned_pairs}
+    high_pairs["fg_mean_col"] = high_pairs.apply(
+        lambda r: mean_map.get(frozenset([r["feature_1"], r["feature_2"]]), None),
+        axis=1,
+    )
+
+    cols_to_drop = set()
+    for _, row in high_pairs.dropna(subset=["fg_mean_col"]).iterrows():
+        cols_to_drop.add(row["feature_1"])
+        cols_to_drop.add(row["feature_2"])
+
+    # 3. Sur les paires restantes > threshold -> Keep ONE par composante corrélée
+    # Priorité : variables en_* (plus denses) puis variance maximale
+    remaining_cols = [c for c in fg_cols if c not in cols_to_drop]
+    sub_corr = corr_mat.loc[remaining_cols, remaining_cols]
+    variances = df[remaining_cols].var()
+    ordered_cols = sorted(
+        remaining_cols,
+        key=lambda c: (0 if c.startswith("en_") else 1, -variances[c]),
+    )
+
+    for col in ordered_cols:
+        if col in cols_to_drop:
+            continue
+        partners = [
+            other for other in ordered_cols
+            if other != col and other not in cols_to_drop and sub_corr.loc[col, other] > threshold
+        ]
+        for partner in partners:
+            cols_to_drop.add(partner)
+
+    # 4. Traçabilité ligne par ligne
+    def annotate_decision(row):
+        if pd.notna(row["fg_mean_col"]):
+            return f"Keep NONE ({row['fg_mean_col']})"
+        if row["feature_1"] not in cols_to_drop:
+            return f"Keep ONE: {row['feature_1']}"
+        if row["feature_2"] not in cols_to_drop:
+            return f"Keep ONE: {row['feature_2']}"
+        return "Drop BOTH (redondant avec un représentant conservé)"
+
+    high_pairs["decision"] = high_pairs.apply(annotate_decision, axis=1)
+    kept_fg_cols = [c for c in fg_cols if c not in cols_to_drop]
+
+    return high_pairs, sorted(cols_to_drop), kept_fg_cols
+
+
+def fe_FG(df: pd.DataFrame) -> pd.DataFrame:
+    eps = 1e-6
+    out = pd.DataFrame(index=df.index)
+    
+    native_cols = [c for c in df.columns if c.startswith("native_")]
+    en_cols = [c for c in df.columns if c.startswith("en_")]
+
+    # 1. Paires cross-lingues (consensus et divergence)
+    aligned_pairs = [
+        ("native_first_singular_density", "en_pronoun_i_density", "1sg"),
+        ("native_first_plural_density", "en_pronoun_we_density", "1pl"),
+        ("native_second_person_density", "en_pronoun_you_density", "2p"),
+        ("native_third_person_density", "en_pronoun_they_density", "3p"),
+        ("native_negations_density", "en_negation_density", "neg"),
+        ("native_obligation_density", "en_obligation_density", "oblig"),
+        ("native_certainty_density", "en_certainty_density", "cert"),
+        ("native_contrast_density", "en_contrast_density", "contrast"),
+        ("native_cause_density", "en_causal_density", "causal"),
+        ("native_conditional_density", "en_conditional_density", "cond"),
+        ("native_positive_frame_density", "en_positive_frame_density", "pos"),
+        ("native_negative_frame_density", "en_negative_frame_density", "neg_frame"),
+        ("native_address_density", "en_polite_address_density", "address"),
+        ("native_question_sentence_fraction", "en_question_sentence_fraction", "q_frac"),
+        ("native_exclamation_sentence_fraction", "en_exclamation_sentence_fraction", "excl_frac"),
+        ("native_word_bigram_repetition", "en_word_bigram_repetition", "bigram_rep"),
+    ]
+    for nat_c, en_c, name in aligned_pairs:
+        out[f"fg_mean_{name}"] = 0.5 * (df[nat_c] + df[en_c])
+        out[f"fg_diff_{name}"] = df[en_c] - df[nat_c]
+
+    # 2. Balances rhétoriques et symétrie manquante
+    out["native_negative_positive_frame_ratio"] = (
+        (df["native_negative_frame_density"] + 0.01) /
+        (df["native_negative_frame_density"] + df["native_positive_frame_density"] + 0.02)
+    )
+    out["en_net_sentiment"] = df["en_positive_frame_density"] - df["en_negative_frame_density"]
+    out["native_net_sentiment"] = df["native_positive_frame_density"] - df["native_negative_frame_density"]
+    
+    out["en_we_vs_i"] = df["en_pronoun_we_density"] - df["en_pronoun_i_density"]
+    out["en_we_vs_they"] = df["en_pronoun_we_density"] - df["en_pronoun_they_density"]
+    out["en_epistemic_balance"] = df["en_certainty_density"] - df["en_hedging_density"]
+    out["en_stance_balance"] = (df["en_cooperation_density"] + df["en_thanks_density"]) - df["en_confrontation_density"]
+    out["en_temporal_focus"] = df["en_future_density"] - df["en_past_density"]
+    out["en_intensity_balance"] = df["en_intensifier_density"] - df["en_downtoner_density"]
+
+    # 3. Gradients positionnels (arc rhétorique)
+    out["en_negation_shift"] = df["en_negation_last_third"] - df["en_negation_first_third"]
+    out["en_hedge_shift"] = df["en_hedge_last_third"] - df["en_hedge_first_third"]
+    out["native_question_shift"] = df["native_question_last_quarter"] - df["native_question_first_quarter"]
+    out["native_exclamation_shift"] = df["native_exclamation_last_quarter"] - df["native_exclamation_first_quarter"]
+    out["en_question_end_conc"] = df["en_question_last_quarter"] / (df["en_question_sentence_fraction"] + eps)
+
+    # 4. Profil de sparsité et longueur implicite
+    out["fg_nnz_native"] = (df[native_cols] > 0).sum(axis=1).astype("int16")
+    out["fg_nnz_en"] = (df[en_cols] > 0).sum(axis=1).astype("int16")
+    out["fg_nnz_ratio_en_nat"] = (out["fg_nnz_en"] + 1) / (out["fg_nnz_native"] + 1)
+
+    word_densities = [c for c in en_cols if c.endswith("_density")]
+    min_pos_density = df[word_densities].replace(0, np.nan).min(axis=1)
+    out["en_implied_min_words"] = (1.0 / min_pos_density).fillna(0).clip(upper=500)
+
+    # 5. Regroupement des cues rares et interactions
+    out["native_any_stage_event"] = (
+        (df["native_applause_cue"] > 0) |
+        (df["native_laughter_cue"] > 0) |
+        (df["native_interruption_cue"] > 0) |
+        (df["native_bracketed_stage_density"] > 0) |
+        (df["native_square_bracket_density"] > 0)
+    ).astype("int8")
+    out["en_direct_challenge"] = df["en_pronoun_you_density"] * df["en_question_sentence_fraction"]
+
+    # Conversion en float32 pour limiter l'empreinte mémoire sur 870k lignes
+    float_cols = out.select_dtypes(include=["float64"]).columns
+    out[float_cols] = out[float_cols].astype("float32")
+    # 2. Identifier les colonnes brutes redondantes et les retirer
+    _ , dropped_cols, _ = extract_and_prune_fg_correlations(df, threshold=0.90)
+    return pd.concat([df.drop(columns=dropped_cols), out], axis=1)
