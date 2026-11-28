@@ -53,8 +53,9 @@ def download() -> None:
         d = EXT / v
         d.mkdir(parents=True, exist_ok=True)
         z = d / url.rsplit("/", 1)[1]
-        if not z.exists():
-            urllib.request.urlretrieve(url, z)
+        if not z.exists():  # the site answers 406 to Python's default User-Agent
+            req = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
+            z.write_bytes(urllib.request.urlopen(req, timeout=120).read())
         with zipfile.ZipFile(z) as f:
             f.extractall(d)
     print(f"==> {EXT}")

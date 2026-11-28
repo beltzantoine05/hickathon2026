@@ -149,6 +149,9 @@ def add_own_nrc(df: pd.DataFrame) -> pd.DataFrame:
     try:
         nrc.lexicons()
     except FileNotFoundError:
+        import sys   # silent fallback would change the valence recipes (corr ~0.94 with the real ones): make it visible
+        print("WARNING hk.preprocess: NRC VAD lexicons missing (data/external) -> own_V_* / vader_f = NaN, "
+              "valence recipes using them degrade. Run: python -m hk.nrc download", file=sys.stderr)
         for c in ("own_V_p", "own_n_p", "own_V_f", "own_n_f", "own_V_s", "own_n_s", "vader_f"):
             df[c] = np.nan
         return df
