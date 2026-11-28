@@ -1,14 +1,15 @@
 ---
 name: next
-description: Boucle d'amélioration du score — le ml-strategist propose les prochaines expériences, le ml-engineer les implémente et les lance, puis on met à jour l'état.
+description: Boucle d'amélioration sans étiquettes — formuler des scores composites argumentés, les comparer sans cible, choisir l'hypothèse qui mérite une soumission.
 disable-model-invocation: true
 argument-hint: "[idée ou contrainte de temps, optionnel]"
 ---
 
-Itération d'amélioration. Contexte : $ARGUMENTS
+Itération d'amélioration (pas de y_train ; CCC = corrélation × facteur de biais moyenne/écart-type). Contexte : $ARGUMENTS
 
-1. Délègue au `ml-strategist` : diagnostic et 3 à 6 expériences priorisées (prends en compte l'idée fournie ci-dessus s'il y en a une).
-2. Présente-moi le tableau en 5 lignes et lance directement la première expérience (sauf si elle prend plus de 30 min : demande d'abord).
-3. Délègue l'implémentation et l'exécution au `ml-engineer` ; les runs longs tournent en tâche de fond pendant qu'on prépare l'expérience suivante.
-4. Quand des résultats arrivent : `python -m hk.run status --top 8`, conclusion en une phrase par expérience, mise à jour de `STATE.md`.
-5. Si un nouveau meilleur score dépasse nettement le bruit, propose `/submit`.
+1. Relis l'historique : `python -m hk.unsup status` et les décisions de `STATE.md`. Qu'a appris chaque soumission (échelle ? corrélation ?).
+2. Délègue au `ml-strategist` 3 à 5 hypothèses de recettes, chacune justifiée par un mécanisme (comment la cible est probablement produite, quel signal elle capte) et non par un essai au hasard. Leviers : (a) corrélation : combinaisons des familles A/B/D/F/G/H, corrections négation/intensifieurs, axe GloVe ; (b) calage : moyenne/écart-type cibles.
+3. Implémente les recettes retenues dans `RECIPES` de `hk/unsup.py` (fonctions ligne à ligne, sans état ; stats figées uniquement via `hk.preprocess`). Une hypothèse = une recette nommée.
+4. Compare-les sans cible : `python -m hk.unsup compare --target <valence|arousal>`. Écarte une recette trop corrélée (Spearman > 0,98) à une recette déjà soumise : elle n'apprendrait rien.
+5. Présente-moi en 5 lignes : recette, hypothèse, ce qu'un bon ou un mauvais score nous apprendrait. Propose `/submit` pour la plus informative.
+6. Mets à jour `STATE.md`.

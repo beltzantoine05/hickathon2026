@@ -1,0 +1,221 @@
+"""Label-free scoring: there is no y_train, the leaderboards (Lin's CCC) are the only feedback.
+
+A *recipe* is a named function ``df -> score`` built from the provided features. A submission
+combines one recipe per target, optionally rescaled to a given mean / std (CCC penalizes a
+wrong location and scale, not only a wrong ranking). Each submission file holds both columns,
+so the same file can be uploaded to the Valence and the Arousal leaderboards.
+
+Commands:
+  python -m hk.unsup list                                  recipes available
+  python -m hk.unsup compare --target valence              correlations between recipes on test
+  python -m hk.unsup make --valence nrc_raw --arousal nrc_raw [--v-scale M,S] [--a-scale M,S] --name s01_nrc_raw
+  python -m hk.unsup record --name s01_nrc_raw --valence-lb 0.27 --arousal-lb 0.13
+  python -m hk.unsup status                                submission log + remaining budget
+  python -m hk.unsup predict --name s01_nrc_raw --file sample_x_test.csv --out preds.csv   (live assessment path)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+
+from . import config as C
+from .data import _prepared
+from .preprocess import load_stats  # noqa: F401  (frozen stats are part of the inference path)
+
+TARGET_COLS = {"valence": "valence_chunks_weighted_mean", "arousal": "arousal_chunks_weighted_mean"}
+LOG = C.ART_DIR / "unsup_submissions.csv"
+SUB_DIR = C.ART_DIR / "submissions"
+BUDGET = 10  # per leaderboard
+
+
+# ---------------------------------------------------------------- recipes (row-wise, no target)
+def _col(name):
+    return lambda df: df[name].to_numpy(dtype="float64")
+
+
+# Frozen target-free constants: lexicon means over train + test (global and per chamber).
+NRC_MEAN = {"V": 0.5612, "A": 0.4605}
+NRC_SRC_MEAN = {"V": {"assemblee": 0.5517, "senat": 0.5460, "uk_commons": 0.5697, "us_congress": 0.5773},
+                "A": {"assemblee": 0.4529, "senat": 0.4528, "uk_commons": 0.4668, "us_congress": 0.4696}}
+
+
+def _n_hits(df) -> np.ndarray:
+    return np.expm1(df["nrc_hit_count_log"].to_numpy(dtype="float64"))
+
+
+def eb(axis: str, k: float, per_source: bool = False):
+    """Shrink the lexicon mean towards a prior, more when few lexicon words are matched:
+    (n*m + k*mu) / (n + k). Mechanism: chunk scores carry a neutral prior, short speeches are pulled to it."""
+    def f(df):
+        m = df[f"nrc_{axis}_mean"].to_numpy(dtype="float64")
+        mu = (df["source"].astype(str).map(NRC_SRC_MEAN[axis]).to_numpy(dtype="float64") if per_source
+              else NRC_MEAN[axis])
+        n = _n_hits(df)
+        return (n * m + k * mu) / (n + k)
+    return f
+
+
+def valence_negation(df) -> np.ndarray:
+    """Words in a negation scope have their valence flipped around 0.5."""
+    share = df["ctx_negation_scope_hit_fraction"].to_numpy(dtype="float64")
+    v_neg = df["ctx_negation_scope_valence_mean"].fillna(0.5).to_numpy(dtype="float64")
+    return df["nrc_V_mean"].to_numpy(dtype="float64") - 2 * share * (v_neg - 0.5)
+
+
+def quantile_mid(axis: str):
+    """Robust aggregation (closer to a median of chunks than to a mean of words)."""
+    return lambda df: ((df[f"nrc_{axis}_q10"] + df[f"nrc_{axis}_q90"]) / 2).to_numpy(dtype="float64")
+
+
+def _z(x: np.ndarray) -> np.ndarray:
+    return (x - np.nanmean(x)) / max(np.nanstd(x), 1e-12)
+
+
+def arousal_intensity(df) -> np.ndarray:
+    """Shrunk lexicon arousal + share of high-arousal words (intense words weigh more in chunk scores)."""
+    return _z(eb("A", 30)(df)) + 0.3 * _z(df["ctx_high_arousal_fraction"].to_numpy(dtype="float64"))
+
+
+RECIPES: dict[str, dict] = {
+    "valence": {
+        "nrc_raw": _col("nrc_V_mean"),          # lexicon mean on the whole speech (LB 0.27)
+        "eb10": eb("V", 10), "eb30": eb("V", 30), "eb100": eb("V", 100),
+        "eb30_src": eb("V", 30, per_source=True),
+        "negation": valence_negation,
+        "qmid": quantile_mid("V"),
+    },
+    "arousal": {
+        "nrc_raw": _col("nrc_A_mean"),          # LB 0.13
+        "eb10": eb("A", 10), "eb30": eb("A", 30), "eb100": eb("A", 100),
+        "eb30_src": eb("A", 30, per_source=True),
+        "intensity": arousal_intensity,
+        "qmid": quantile_mid("A"),
+    },
+}
+
+
+def rescale(p: np.ndarray, mean: float | None, std: float | None,
+            src_mean: float | None = None, src_std: float | None = None) -> np.ndarray:
+    """Affine map to a target mean / std, then clip to the documented target range [0, 1].
+
+    src_mean / src_std are the recipe's statistics frozen on the full test set at `make` time, so that
+    the live assessment (10k rows, or a single row) applies exactly the same transformation.
+    """
+    p = np.asarray(p, dtype="float64")
+    fill = src_mean if src_mean is not None else np.nanmean(p)
+    p = np.where(np.isnan(p), fill, p)
+    if mean is not None and std is not None:
+        mu = src_mean if src_mean is not None else p.mean()
+        sd = src_std if src_std is not None else p.std()
+        p = (p - mu) / max(sd, 1e-12) * std + mean
+    return np.clip(p, 0.0, 1.0)
+
+
+def _scale_arg(s: str | None):
+    return (None, None) if not s else tuple(float(x) for x in s.split(","))
+
+
+def predict_frame(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
+    """Apply a submission spec ({target: {recipe, mean, std}}) to a preprocessed frame."""
+    out = pd.DataFrame({"id": df["id"].to_numpy()})
+    for t, s in spec.items():
+        out[TARGET_COLS[t]] = rescale(RECIPES[t][s["recipe"]](df), s.get("mean"), s.get("std"),
+                                      s.get("src_mean"), s.get("src_std"))
+    return out
+
+
+# ---------------------------------------------------------------- commands
+def cmd_list(a):
+    for t, r in RECIPES.items():
+        print(t, ":", ", ".join(r))
+
+
+def cmd_compare(a):
+    df = _prepared(C.TEST_FILE)
+    sc = pd.DataFrame({k: f(df) for k, f in RECIPES[a.target].items()})
+    print(sc.describe().T[["mean", "std", "min", "max"]].round(4).to_string())
+    print("\nSpearman:\n" + sc.corr(method="spearman").round(3).to_string())
+
+
+def cmd_make(a):
+    vm, vs = _scale_arg(a.v_scale)
+    am, as_ = _scale_arg(a.a_scale)
+    spec = {"valence": {"recipe": a.valence, "mean": vm, "std": vs},
+            "arousal": {"recipe": a.arousal, "mean": am, "std": as_}}
+    df = _prepared(C.TEST_FILE)
+    for t, s in spec.items():  # freeze the recipe's own statistics for a batch-independent inference path
+        raw = RECIPES[t][s["recipe"]](df)
+        s["src_mean"], s["src_std"] = float(np.nanmean(raw)), float(np.nanstd(raw))
+    sub = predict_frame(df, spec)
+    tmpl = pd.read_csv(C.DATA_DIR / C.SAMPLE_SUB_FILE, usecols=["id"])
+    sub = tmpl.merge(sub, on="id", how="left")
+    assert len(sub) == len(tmpl) and not sub.isna().any().any(), "row mismatch or NaN in submission"
+    SUB_DIR.mkdir(parents=True, exist_ok=True)
+    path = SUB_DIR / f"{a.name}.csv"
+    sub.to_csv(path, index=False, float_format="%.3f")  # full precision = 17 MB -> upload fails; Arousal LB only accepted 3 decimals (7 MB)
+    row = dict(name=a.name, time=f"{datetime.now():%a %H:%M}", spec=json.dumps(spec), notes=a.notes,
+               valence_lb=np.nan, arousal_lb=np.nan)
+    log = pd.read_csv(LOG) if LOG.exists() else pd.DataFrame(columns=list(row))
+    log = pd.concat([log[log.name != a.name], pd.DataFrame([row])], ignore_index=True)
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    log.to_csv(LOG, index=False)
+    print(sub.describe().loc[["mean", "std", "min", "max"]].round(4).to_string())
+    print(f"==> {path}  ({len(sub)} rows). Upload it to BOTH leaderboards, then:\n"
+          f"    python -m hk.unsup record --name {a.name} --valence-lb <score> --arousal-lb <score>")
+
+
+def cmd_record(a):
+    log = pd.read_csv(LOG)
+    assert a.name in set(log.name), f"unknown submission {a.name}"
+    if a.valence_lb is not None:
+        log.loc[log.name == a.name, "valence_lb"] = a.valence_lb
+    if a.arousal_lb is not None:
+        log.loc[log.name == a.name, "arousal_lb"] = a.arousal_lb
+    log.to_csv(LOG, index=False)
+    cmd_status(a)
+
+
+def cmd_status(a):
+    if not LOG.exists():
+        print("no submission yet")
+        return
+    log = pd.read_csv(LOG)
+    print(log[["name", "time", "valence_lb", "arousal_lb", "notes"]].to_string(index=False))
+    print(f"Budget used: valence {log.valence_lb.notna().sum()}/{BUDGET}, arousal {log.arousal_lb.notna().sum()}/{BUDGET}")
+
+
+def cmd_predict(a):
+    """Live assessment path: raw file (text included) -> preprocessing -> recipe -> csv."""
+    log = pd.read_csv(LOG)
+    spec = json.loads(log.loc[log.name == a.name, "spec"].iloc[0])
+    sub = predict_frame(_prepared(a.file), spec)
+    sub.to_csv(a.out, index=False, float_format="%.4f")
+    print(f"==> {a.out} ({len(sub)} rows)")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="python -m hk.unsup", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    sp.add_parser("list").set_defaults(fn=cmd_list)
+    p = sp.add_parser("compare"); p.add_argument("--target", choices=list(TARGET_COLS), required=True); p.set_defaults(fn=cmd_compare)
+    p = sp.add_parser("make")
+    p.add_argument("--valence", required=True); p.add_argument("--arousal", required=True)
+    p.add_argument("--v-scale"); p.add_argument("--a-scale")
+    p.add_argument("--name", required=True); p.add_argument("--notes", default="")
+    p.set_defaults(fn=cmd_make)
+    p = sp.add_parser("record"); p.add_argument("--name", required=True)
+    p.add_argument("--valence-lb", type=float); p.add_argument("--arousal-lb", type=float); p.set_defaults(fn=cmd_record)
+    sp.add_parser("status").set_defaults(fn=cmd_status)
+    p = sp.add_parser("predict"); p.add_argument("--name", required=True); p.add_argument("--file", required=True)
+    p.add_argument("--out", default="predictions.csv"); p.set_defaults(fn=cmd_predict)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

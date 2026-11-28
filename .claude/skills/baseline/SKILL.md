@@ -1,14 +1,13 @@
 ---
 name: baseline
-description: Établit une baseline solide et calibrée dans la première heure — CV LightGBM, modèle final, assessment, première soumission de calibration.
+description: Baseline sans étiquettes (pas de y_train, métrique CCC) — soumission de calibration du lexique brut, journalisation, contrôle du chemin d'inférence live.
 disable-model-invocation: true
 ---
 
-Baseline.
+Baseline (tâche NON SUPERVISÉE : aucune cible d'entraînement ; les deux leaderboards HFactory en CCC de Lin sont le seul retour, 10 soumissions chacun).
 
-1. `python -m hk.run cv --model lgbm --nrows 200000 --notes "baseline sample"` pour vérifier que tout tourne, puis en complet en tâche de fond (`nohup ... > logs/baseline.log 2>&1 &`).
-2. Pendant ce temps, lance le `validation-guardian` sur l'importance des variables du run échantillonné pour repérer d'éventuelles fuites.
-3. Quand le run complet est fini : `python -m hk.run submit --exp <id>` et rappelle-moi d'uploader le fichier, puis `record` avec le score LB. C'est la soumission de calibration CV↔LB (1/10).
-4. `python -m hk.run fit-full --model lgbm` puis `python -m hk.run assess --model-file artifacts/models/lgbm_base.joblib` pour garantir dès maintenant un livrable exécutable.
-5. Lance en tâche de fond `cv --model cat` et `cv --model xgb` (diversité pour le blend) et un `tune --model lgbm --trials 40` pour la nuit si le temps de calcul le permet.
-6. Mets à jour `STATE.md` (meilleure CV, LB, prochaines étapes).
+1. Vérifie les recettes : `python -m hk.unsup list`, puis `python -m hk.unsup compare --target valence` et `--target arousal` (moyenne, écart-type, corrélations sur le test).
+2. Fabrique la soumission de calibration : `python -m hk.unsup make --valence nrc_raw --arousal nrc_raw --name s01_nrc_raw --notes "calibration : lexique brut"`. Donne-moi le chemin du fichier : je l'uploade sur LES DEUX leaderboards (même fichier, deux colonnes). Ne soumets jamais toi-même.
+3. Après mon retour des scores : `python -m hk.unsup record --name s01_nrc_raw --valence-lb <v> --arousal-lb <a>`. Si on obtient le plateau attendu (0,27 / 0,13), l'hypothèse « baseline = lexique brut » est confirmée.
+4. Contrôle du livrable : `python -m hk.unsup predict --name s01_nrc_raw --file sample_x_test.csv --out logs/assess_preds.csv` doit tourner sur les 10 000 lignes (prétraitement + score).
+5. Mets à jour `STATE.md` : scores LB, interprétation (échelle vs corrélation), prochaine hypothèse.
