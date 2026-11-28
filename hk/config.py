@@ -15,7 +15,7 @@ SAMPLE_SUB_FILE = "y_test_zero.csv"   # id + 2 colonnes cibles
 ID_COL = "id"                       # None -> row index is used as id
 TARGET = "valence_chunks_weighted_mean"   # 2e cible : arousal_chunks_weighted_mean (pipeline mono-cible -> 2 runs)
 TASK = "regression"              # "regression" | "binary" | "multiclass"
-METRIC = "rmse"                  # see hk/metrics.py
+METRIC = "ccc"                    # see hk/metrics.py
 SUB_FORMAT = "value"             # "value" (regression) | "label" | "proba"
 SUB_TARGET_NAME = None           # column name expected in the submission (default: TARGET)
 
