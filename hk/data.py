@@ -36,14 +36,21 @@ def reduce_memory(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _prepared(name: str, nrows: int | None = None) -> pd.DataFrame:
+    """Raw file -> text re-attached (parquet layout) -> row-wise preprocessing (hk.preprocess)."""
+    from .preprocess import attach_text, prepare_frame
+    return reduce_memory(prepare_frame(attach_text(_read(name, nrows), name)))
+
+
 def _load(name: str, nrows: int | None) -> pd.DataFrame:
     """Full loads are cached as parquet (10-50x faster on reload)."""
+    from .preprocess import STATS_VERSION
     if nrows:
-        return reduce_memory(_read(name, nrows))
-    cache = C.ART_DIR / "cache" / (Path(name).stem + ".parquet")
+        return _prepared(name, nrows)
+    cache = C.ART_DIR / "cache" / f"{Path(name).stem}_prep{STATS_VERSION}.parquet"
     if cache.exists():
         return pd.read_parquet(cache)
-    df = reduce_memory(_read(name))
+    df = _prepared(name)
     cache.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(cache)
     return df
@@ -81,7 +88,7 @@ def load_train(nrows: int | None = None) -> pd.DataFrame:
 
 
 def load_raw_train(nrows: int | None = None) -> pd.DataFrame:
-    """Train table without image embeddings (used to compute them)."""
+    """Train table without image embeddings (used to compute them); preprocessed like every load."""
     return _load(C.TRAIN_FILE, nrows)
 
 
