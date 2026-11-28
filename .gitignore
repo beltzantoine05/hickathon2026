@@ -11,3 +11,4 @@ __pycache__/
 # frozen target-free statistics needed by the live assessment
 !hk/assets/text_stats.joblib
 !hk/assets/lex_glove.joblib
+!hk/assets/arousal_distil.joblib
