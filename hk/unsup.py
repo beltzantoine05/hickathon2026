@@ -67,6 +67,22 @@ def valence_negation(df) -> np.ndarray:
     return df["nrc_V_mean"].to_numpy(dtype="float64") - 2 * share * (v_neg - 0.5)
 
 
+def valence_negint(k: float = 11):
+    """eb_mom with two context corrections from family H (information absent from B):
+    - words in a negation scope have their valence flipped around 0.5 ("not good" is not positive);
+    - words after an intensifier ("very", "deeply") push the speech further from neutral.
+    Then the same target-free shrinkage as eb_mom: (n * v' + k * mu) / (n + k)."""
+    def f(df):
+        share = df["ctx_negation_scope_hit_fraction"].to_numpy(dtype="float64")
+        v_neg = df["ctx_negation_scope_valence_mean"].fillna(0.5).to_numpy(dtype="float64")
+        v = df["nrc_V_mean"].to_numpy(dtype="float64") - 2 * share * (v_neg - 0.5)
+        n, mu = _n_hits(df), NRC_MEAN["V"]
+        shrunk = (n * v + k * mu) / (n + k)
+        intens = np.nan_to_num(df["ctx_intensifier_scope_hit_fraction"].to_numpy(dtype="float64"))
+        return shrunk + 0.5 * intens * (shrunk - mu)
+    return f
+
+
 def quantile_mid(axis: str):
     """Robust aggregation (closer to a median of chunks than to a mean of words)."""
     return lambda df: ((df[f"nrc_{axis}_q10"] + df[f"nrc_{axis}_q90"]) / 2).to_numpy(dtype="float64")
@@ -102,6 +118,7 @@ RECIPES: dict[str, dict] = {
         "eb10": eb("V", 10), "eb30": eb("V", 30), "eb100": eb("V", 100),
         # k = word-level variance / true between-speech variance, estimated without target (STATE 28/11 16h30)
         "eb_mom": eb("V", 11),
+        "negint": valence_negint(11),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
