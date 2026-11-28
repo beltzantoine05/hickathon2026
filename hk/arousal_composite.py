@@ -8,7 +8,8 @@ any tuned weight would be arbitrary.
 
   lex       shrunk lexicon arousal (n*nrc_A_mean + 20*mu) / (n + 20)            word-level emotion, denoised
   semantic  GloVe -> lexicon arousal (LightGBM frozen in hk/assets/lex_glove.joblib)  overall meaning
-  cues      z(exclamation_density) + z(question_density)                      rhetoric / theatricality
+  cues      z(exclamation_density) + z(question_density), within chamber       rhetoric / theatricality
+            ("!" density is ~5 in French transcripts vs ~0 in English ones: a global z would encode the language)
   heat      z(ctx_negative_high_arousal_fraction) + z(|shrunk valence - mean|)  emotional intensity
   calm      -is_procedural                                                    procedural formulas are calm
 
@@ -42,18 +43,27 @@ def _z(x: np.ndarray, mu: float, sd: float) -> np.ndarray:
     return np.clip((x - mu) / max(sd, 1e-12), -4, 4)
 
 
-def _raw_parts(df: pd.DataFrame, glob_mean: dict) -> dict[str, np.ndarray]:
+def _within_source(df: pd.DataFrame, col: str, src_stats: dict) -> np.ndarray:
+    """z-score of a column inside its chamber (frozen per-source mean / std; unknown source -> pooled)."""
+    src = df["source"].astype(str) if "source" in df.columns else pd.Series("?", index=df.index)
+    mu = src.map({s: v[0] for s, v in src_stats.items()}).fillna(src_stats["_all"][0]).to_numpy(dtype="float64")
+    sd = src.map({s: v[1] for s, v in src_stats.items()}).fillna(src_stats["_all"][1]).to_numpy(dtype="float64")
+    return (_f(df, col) - mu) / np.maximum(sd, 1e-12)
+
+
+def _raw_parts(df: pd.DataFrame, glob_mean: dict, src_stats: dict) -> dict[str, np.ndarray]:
     """Row-wise raw signals before standardisation."""
     n = np.expm1(_f(df, "nrc_hit_count_log"))
     eb = {ax: (n * _f(df, f"nrc_{ax}_mean") + K[ax] * glob_mean[ax]) / (n + K[ax]) for ax in "AV"}
     return {
         "lex": eb["A"],
         "semantic": load_lexglove()["A"]["model"].predict(df[GLOVE]),
-        "exclamation": _f(df, "exclamation_density"),
-        "question": _f(df, "question_density"),
+        "exclamation": _within_source(df, "exclamation_density", src_stats["exclamation_density"]),
+        "question": _within_source(df, "question_density", src_stats["question_density"]),
         "neg_hot": _f(df, "ctx_negative_high_arousal_fraction"),
         "abs_v": np.abs(eb["V"] - glob_mean["V_eb"]),
-        "calm": -_f(df, "is_procedural"),
+        # prepare_frame only builds is_procedural when clean_text is present: neutral 0 otherwise
+        "calm": -_f(df, "is_procedural") if "is_procedural" in df.columns else np.zeros(len(df)),
     }
 
 
@@ -70,8 +80,13 @@ def fit() -> dict:
     glob = {ax: float(df[f"nrc_{ax}_mean"].mean()) for ax in "AV"}
     n = np.expm1(_f(df, "nrc_hit_count_log"))
     glob["V_eb"] = float(np.mean((n * _f(df, "nrc_V_mean") + K["V"] * glob["V"]) / (n + K["V"])))
-    st: dict = {"glob_mean": glob}
-    p = _raw_parts(df, glob)
+    src = df["source"].astype(str)
+    st: dict = {"glob_mean": glob, "src_stats": {}}
+    for col in ("exclamation_density", "question_density"):
+        g = df.groupby(src)[col]
+        st["src_stats"][col] = {s: (float(m), float(sd)) for s, m, sd in zip(g.mean().index, g.mean(), g.std())}
+        st["src_stats"][col]["_all"] = (float(df[col].mean()), float(df[col].std()))
+    p = _raw_parts(df, glob, st["src_stats"])
     st["z"] = {k: (float(np.nanmean(v)), float(np.nanstd(v))) for k, v in p.items()}
     comp = _components(p, st["z"])
     st["zc"] = {k: (float(np.mean(v)), float(np.std(v))) for k, v in comp.items()}
@@ -83,6 +98,7 @@ def fit() -> dict:
 
 @lru_cache(maxsize=1)
 def load() -> dict:
+    """Frozen statistics (tracked in git)."""
     if not ASSET.exists():
         raise FileNotFoundError(f"{ASSET} missing: restore it from git or run python -m hk.arousal_composite")
     return json.loads(ASSET.read_text())
@@ -91,7 +107,7 @@ def load() -> dict:
 def score(df: pd.DataFrame) -> np.ndarray:
     """Row-wise score (unitless): mean of the five standardised components, frozen statistics only."""
     st = load()
-    comp = _components(_raw_parts(df, st["glob_mean"]), st["z"])
+    comp = _components(_raw_parts(df, st["glob_mean"], st["src_stats"]), st["z"])
     return np.mean([_z(comp[k], *st["zc"][k]) for k in COMPONENTS], axis=0)
 
 

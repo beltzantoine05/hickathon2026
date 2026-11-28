@@ -28,6 +28,7 @@ from .preprocess import load_stats  # noqa: F401  (frozen stats are part of the 
 
 TARGET_COLS = {"valence": "valence_chunks_weighted_mean", "arousal": "arousal_chunks_weighted_mean"}
 LOG = C.ART_DIR / "unsup_submissions.csv"
+SPEC_DIR = C.ROOT / "hk" / "assets" / "specs"   # tracked copies of each spec (live assessment from a clean clone)
 SUB_DIR = C.ART_DIR / "submissions"
 BUDGET = 10  # per leaderboard
 
@@ -188,6 +189,9 @@ def cmd_make(a):
     log = pd.concat([log[log.name != a.name], pd.DataFrame([row])], ignore_index=True)
     LOG.parent.mkdir(parents=True, exist_ok=True)
     log.to_csv(LOG, index=False)
+    # artifacts/ is gitignored: keep a tracked copy of the spec so a clean clone can run `predict`
+    SPEC_DIR.mkdir(parents=True, exist_ok=True)
+    (SPEC_DIR / f"{a.name}.json").write_text(json.dumps(spec, indent=1))
     print(sub.describe().loc[["mean", "std", "min", "max"]].round(4).to_string())
     print(f"==> {path}  ({len(sub)} rows). Upload it to BOTH leaderboards, then:\n"
           f"    python -m hk.unsup record --name {a.name} --valence-lb <score> --arousal-lb <score>")
@@ -215,8 +219,12 @@ def cmd_status(a):
 
 def cmd_predict(a):
     """Live assessment path: raw file (text included) -> preprocessing -> recipe -> csv."""
-    log = pd.read_csv(LOG)
-    spec = json.loads(log.loc[log.name == a.name, "spec"].iloc[0])
+    tracked = SPEC_DIR / f"{a.name}.json"
+    if tracked.exists():
+        spec = json.loads(tracked.read_text())
+    else:
+        log = pd.read_csv(LOG)
+        spec = json.loads(log.loc[log.name == a.name, "spec"].iloc[0])
     sub = predict_frame(_prepared(a.file), spec)
     sub.to_csv(a.out, index=False, float_format="%.4f")
     print(f"==> {a.out} ({len(sub)} rows)")
