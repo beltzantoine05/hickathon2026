@@ -102,6 +102,11 @@ def _arousal_composite(df) -> np.ndarray:
     return score(df)
 
 
+def _arousal_delex(df) -> np.ndarray:
+    from .arousal_delex import score
+    return score(df)
+
+
 def _arousal_dom(df) -> np.ndarray:
     from .arousal_dom import score
     return score(df)
@@ -158,6 +163,8 @@ RECIPES: dict[str, dict] = {
         "composite": lambda df: _arousal_composite(df),
         # composite + shrunk lexicon dominance (within chamber) as 6th signal, hk/arousal_dom.py
         "composite_dom": lambda df: _arousal_dom(df),
+        # composite minus 0.25 z(raw lexicon) and 0.25 z(shrunk lexicon): implied corr. analysis, hk/arousal_delex.py
+        "composite_delex": lambda df: _arousal_delex(df),
     },
 }
 
