@@ -158,3 +158,64 @@ if __name__ == "__main__":
     with open("custom_lexicon.json", "w", encoding="utf-8") as f:
         json.dump(mon_lexique, f, ensure_ascii=False, indent=2)
 """
+
+WEIGHTS_VALENCE = {
+    # Noyau lexical & sémantique (64 %)
+    "nrc_V_mean_negadj": 0.22,
+    "nrc_V_shrunk": 0.14,
+    "nrc_V_balance": 0.08,
+    "glove_proj_V": 0.10,
+    "en_net_sentiment": 0.05,
+    "native_net_sentiment": 0.05,
+    # Contexte émotionnel local (28 %)
+    "ctx_positive_high_arousal_fraction": 0.07,
+    "ctx_extreme_positive_fraction": 0.06,
+    "ctx_negative_high_arousal_fraction": -0.08,
+    "ctx_extreme_negative_fraction": -0.07,
+    # Ton rhétorique (8 %)
+    "en_stance_balance": 0.05,
+    "en_thanks_density": 0.03,
+}
+
+WEIGHTS_AROUSAL = {
+    # Arousal lexical & sémantique (40 %)
+    "nrc_A_shrunk": 0.22,
+    "nrc_A_balance": 0.08,
+    "glove_proj_A": 0.10,
+    # Dynamique émotionnelle locale (34 %)
+    "ctx_lexical_emotional_magnitude_mean": 0.12,
+    "ctx_high_arousal_fraction": 0.10,
+    "ctx_emotional_run_mean": 0.06,
+    "ctx_intensifier_scope_magnitude_mean": 0.06,
+    # Expressivité typographique & rhétorique (26 %)
+    "emotive_punct_density": 0.07,
+    "exclamation_density_src_z": 0.07,
+    "uppercase_word_fraction_src_z": 0.04,
+    "en_emphasis_density": 0.04,
+    "en_intensity_balance": 0.04,
+}
+
+WEIGHTS_STANCE = {
+    # Coopération & soutien (58 %)
+    "en_stance_balance": 0.20,
+    "en_cooperation_density": 0.12,
+    "en_thanks_density": 0.10,
+    "fg_mean_pos": 0.10,
+    "native_applause_cue": 0.06,
+    # Confrontation & opposition (42 %)
+    "en_confrontation_density": -0.14,
+    "en_direct_challenge": -0.08,
+    "fg_mean_neg": -0.08,
+    "negation_word_fraction_src_z": -0.06,
+    "native_interruption_cue": -0.06,
+}
+
+WEIGHTS_AUTHORITY = {
+    "nrc_D_shrunk": 0.25,
+    "en_epistemic_balance": 0.20,
+    "fg_mean_cert": 0.15,
+    "fg_mean_oblig": 0.10,
+    "en_hedging_density": -0.15,
+    "native_uncertainty_density": -0.10,
+    "en_downtoner_density": -0.05,
+}
