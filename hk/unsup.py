@@ -80,6 +80,11 @@ def arousal_intensity(df) -> np.ndarray:
     return _z(eb("A", 30)(df)) + 0.3 * _z(df["ctx_high_arousal_fraction"].to_numpy(dtype="float64"))
 
 
+def _arousal_composite(df) -> np.ndarray:
+    from .arousal_composite import score
+    return score(df)
+
+
 def _arousal_sentence(df) -> np.ndarray:
     from .arousal_sentence import score
     return score(df)
@@ -112,6 +117,8 @@ RECIPES: dict[str, dict] = {
         "lex_glove": lambda df: _lexglove("A", df),
         # lexicon arousal + dominance + |valence| + exclamations / "we" / questions (hk/arousal_sentence.py)
         "sentence": lambda df: _arousal_sentence(df),
+        # 5 label-free signals (lexicon, GloVe semantics, ! and ?, intensity, -procedural), unit weights
+        "composite": lambda df: _arousal_composite(df),
     },
 }
 
