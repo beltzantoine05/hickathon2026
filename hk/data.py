@@ -47,10 +47,10 @@ def _prepared(name: str, nrows: int | None = None) -> pd.DataFrame:
 
 def _load(name: str, nrows: int | None) -> pd.DataFrame:
     """Full loads are cached as parquet (10-50x faster on reload)."""
-    from .preprocess import STATS_VERSION
+    from .preprocess import PREP_VERSION
     if nrows:
         return _prepared(name, nrows)
-    cache = C.ART_DIR / "cache" / f"{Path(name).stem}_prep{STATS_VERSION}.parquet"
+    cache = C.ART_DIR / "cache" / f"{Path(name).stem}_prep{PREP_VERSION}.parquet"
     if cache.exists():
         return pd.read_parquet(cache)
     df = _prepared(name)

@@ -27,6 +27,7 @@ STATS_PATH = C.ROOT / "hk" / "assets" / "text_stats.joblib"
 # Duplicate counts (1M entries, analysis only: dup_count is excluded from the features) stay out of git.
 DUP_PATH = C.ART_DIR / "preprocess" / "dup_counts.joblib"
 STATS_VERSION = 1
+PREP_VERSION = "3n"   # 3n: + hot_share (arousal) next to own_V_* / vader_f   # bump when prepare_frame adds columns (invalidates artifacts/cache)
 GLOVE = [f"glove_mean_{i:02d}" for i in range(50)]
 SOURCES = ["assemblee", "senat", "uk_commons", "us_congress"]
 FRENCH = {"assemblee", "senat"}
@@ -140,6 +141,30 @@ def load_dup_counts():
 
 
 # ---------------------------------------------------------------- applied at load time
+def add_own_nrc(df: pd.DataFrame) -> pd.DataFrame:
+    """Our own NRC v2 valence on the raw text (hk/nrc.py), two variants:
+    _p = plain (organizers' word list, clause-level negation), _f = courtesy/procedure words filtered out.
+    Skipped (NaN) if the lexicon files are not downloaded."""
+    from . import nrc
+    try:
+        nrc.lexicons()
+    except FileNotFoundError:
+        for c in ("own_V_p", "own_n_p", "own_V_f", "own_n_f", "own_V_s", "own_n_s", "vader_f"):
+            df[c] = np.nan
+        return df
+    p = nrc.score_frame(df, skip_courtesy=False)
+    f = nrc.score_frame(df, skip_courtesy=True)
+    df["own_V_p"], df["own_n_p"] = p["own_V"].astype("float32"), p["own_n"].astype("float32")
+    df["own_V_f"], df["own_n_f"] = f["own_V"].astype("float32"), f["own_n"].astype("float32")
+    # French original text, lexicon matched by Snowball stem (NLTK): ~2x coverage
+    st = nrc.score_frame(df, skip_courtesy=False, fr_stem=True)
+    df["own_V_s"], df["own_n_s"] = st["own_V"].astype("float32"), st["own_n"].astype("float32")
+    # VADER (NLTK, rule-based) compound on English speeches, courtesy/procedure words removed from its lexicon
+    df["vader_f"] = nrc.vader_frame(df).astype("float32")
+    return df
+
+
+
 def attach_text(df: pd.DataFrame, file_name: str) -> pd.DataFrame:
     """Parquet files store the text apart (``<stem>_text.parquet``): merge it back by id."""
     if "clean_text" in df.columns:
@@ -176,6 +201,7 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
         df["is_procedural"] = (text.str.lower().str.contains(PROCEDURAL_RE) & (n_words <= PROCEDURAL_MAX_WORDS)).astype("int8")
         from .hot_emotions import hot_share   # NRC EmoLex hot emotions; NaN if the (non-redistributable) lexicon is absent
         df["hot_share"] = hot_share(text, df["source"] if "source" in df.columns else None).astype("float32")
+        df = add_own_nrc(df)
         df = df.drop(columns="clean_text")
     # --- GloVe: all-zero vector = missing measurement, not a neutral speech
     g = df[GLOVE].to_numpy(dtype="float32")

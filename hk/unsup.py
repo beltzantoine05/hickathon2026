@@ -117,6 +117,16 @@ def _arousal_dom(df) -> np.ndarray:
     return score(df)
 
 
+def _valence_nrc(df) -> np.ndarray:
+    from .valence_nrc import score
+    return score(df)
+
+
+def _valence_nrc2(df) -> np.ndarray:
+    from .valence_nrc import score2
+    return score2(df)
+
+
 def _valence_mix(df) -> np.ndarray:
     from .valence_mix import score
     return score(df)
@@ -148,6 +158,10 @@ RECIPES: dict[str, dict] = {
         "negint_sentence": lambda df: _valence_sentence(df),
         # negint + 0.75 x GloVe "overall meaning" prior, weight motivated by LB-implied correlations (hk/valence_mix.py)
         "negint_glove": lambda df: _valence_mix(df),
+        # s07 + French rows pooled with our own NRC v2 measure on the original text (hk/valence_nrc.py)
+        "negint_glove_fr": lambda df: _valence_nrc(df),
+        # + French Snowball stems + English courtesy filter + VADER (NLTK) as 2nd English instrument
+        "negint_glove_fr2": lambda df: _valence_nrc2(df),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),

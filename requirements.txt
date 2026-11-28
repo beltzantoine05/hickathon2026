@@ -8,3 +8,4 @@ optuna>=3.5
 pyarrow
 joblib
 matplotlib
+nltk

@@ -1,0 +1,16 @@
+{
+ "valence": {
+  "recipe": "negint_glove_fr",
+  "mean": 0.47,
+  "std": 0.075,
+  "src_mean": -8.001734444747499e-16,
+  "src_std": 1.6298329983951412
+ },
+ "arousal": {
+  "recipe": "composite",
+  "mean": 0.5,
+  "std": 0.055,
+  "src_mean": -0.0007956943763579471,
+  "src_std": 0.5849788207497644
+ }
+}
