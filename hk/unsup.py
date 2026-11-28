@@ -28,6 +28,7 @@ from .preprocess import load_stats  # noqa: F401  (frozen stats are part of the 
 
 TARGET_COLS = {"valence": "valence_chunks_weighted_mean", "arousal": "arousal_chunks_weighted_mean"}
 LOG = C.ART_DIR / "unsup_submissions.csv"
+SPEC_DIR = C.ROOT / "hk" / "assets" / "specs"   # tracked copies of each spec (live assessment from a clean clone)
 SUB_DIR = C.ART_DIR / "submissions"
 BUDGET = 10  # per leaderboard
 
@@ -66,6 +67,22 @@ def valence_negation(df) -> np.ndarray:
     return df["nrc_V_mean"].to_numpy(dtype="float64") - 2 * share * (v_neg - 0.5)
 
 
+def valence_negint(k: float = 11):
+    """eb_mom with two context corrections from family H (information absent from B):
+    - words in a negation scope have their valence flipped around 0.5 ("not good" is not positive);
+    - words after an intensifier ("very", "deeply") push the speech further from neutral.
+    Then the same target-free shrinkage as eb_mom: (n * v' + k * mu) / (n + k)."""
+    def f(df):
+        share = df["ctx_negation_scope_hit_fraction"].to_numpy(dtype="float64")
+        v_neg = df["ctx_negation_scope_valence_mean"].fillna(0.5).to_numpy(dtype="float64")
+        v = df["nrc_V_mean"].to_numpy(dtype="float64") - 2 * share * (v_neg - 0.5)
+        n, mu = _n_hits(df), NRC_MEAN["V"]
+        shrunk = (n * v + k * mu) / (n + k)
+        intens = np.nan_to_num(df["ctx_intensifier_scope_hit_fraction"].to_numpy(dtype="float64"))
+        return shrunk + 0.5 * intens * (shrunk - mu)
+    return f
+
+
 def quantile_mid(axis: str):
     """Robust aggregation (closer to a median of chunks than to a mean of words)."""
     return lambda df: ((df[f"nrc_{axis}_q10"] + df[f"nrc_{axis}_q90"]) / 2).to_numpy(dtype="float64")
@@ -78,6 +95,26 @@ def _z(x: np.ndarray) -> np.ndarray:
 def arousal_intensity(df) -> np.ndarray:
     """Shrunk lexicon arousal + share of high-arousal words (intense words weigh more in chunk scores)."""
     return _z(eb("A", 30)(df)) + 0.3 * _z(df["ctx_high_arousal_fraction"].to_numpy(dtype="float64"))
+
+
+def _arousal_composite(df) -> np.ndarray:
+    from .arousal_composite import score
+    return score(df)
+
+
+def _arousal_dom(df) -> np.ndarray:
+    from .arousal_dom import score
+    return score(df)
+
+
+def _valence_mix(df) -> np.ndarray:
+    from .valence_mix import score
+    return score(df)
+
+
+def _valence_sentence(df) -> np.ndarray:
+    from .valence_sentence import score
+    return score(df)
 
 
 def _arousal_sentence(df) -> np.ndarray:
@@ -96,6 +133,11 @@ RECIPES: dict[str, dict] = {
         "eb10": eb("V", 10), "eb30": eb("V", 30), "eb100": eb("V", 100),
         # k = word-level variance / true between-speech variance, estimated without target (STATE 28/11 16h30)
         "eb_mom": eb("V", 11),
+        "negint": valence_negint(11),
+        # negint + sentence cues: questions (-), negation density (-), thanks (+)  (hk/valence_sentence.py)
+        "negint_sentence": lambda df: _valence_sentence(df),
+        # negint + 0.75 x GloVe "overall meaning" prior, weight motivated by LB-implied correlations (hk/valence_mix.py)
+        "negint_glove": lambda df: _valence_mix(df),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
@@ -112,6 +154,10 @@ RECIPES: dict[str, dict] = {
         "lex_glove": lambda df: _lexglove("A", df),
         # lexicon arousal + dominance + |valence| + exclamations / "we" / questions (hk/arousal_sentence.py)
         "sentence": lambda df: _arousal_sentence(df),
+        # 5 label-free signals (lexicon, GloVe semantics, ! and ?, intensity, -procedural), unit weights
+        "composite": lambda df: _arousal_composite(df),
+        # composite + shrunk lexicon dominance (within chamber) as 6th signal, hk/arousal_dom.py
+        "composite_dom": lambda df: _arousal_dom(df),
     },
 }
 
@@ -181,6 +227,9 @@ def cmd_make(a):
     log = pd.concat([log[log.name != a.name], pd.DataFrame([row])], ignore_index=True)
     LOG.parent.mkdir(parents=True, exist_ok=True)
     log.to_csv(LOG, index=False)
+    # artifacts/ is gitignored: keep a tracked copy of the spec so a clean clone can run `predict`
+    SPEC_DIR.mkdir(parents=True, exist_ok=True)
+    (SPEC_DIR / f"{a.name}.json").write_text(json.dumps(spec, indent=1))
     print(sub.describe().loc[["mean", "std", "min", "max"]].round(4).to_string())
     print(f"==> {path}  ({len(sub)} rows). Upload it to BOTH leaderboards, then:\n"
           f"    python -m hk.unsup record --name {a.name} --valence-lb <score> --arousal-lb <score>")
@@ -208,8 +257,12 @@ def cmd_status(a):
 
 def cmd_predict(a):
     """Live assessment path: raw file (text included) -> preprocessing -> recipe -> csv."""
-    log = pd.read_csv(LOG)
-    spec = json.loads(log.loc[log.name == a.name, "spec"].iloc[0])
+    tracked = SPEC_DIR / f"{a.name}.json"
+    if tracked.exists():
+        spec = json.loads(tracked.read_text())
+    else:
+        log = pd.read_csv(LOG)
+        spec = json.loads(log.loc[log.name == a.name, "spec"].iloc[0])
     sub = predict_frame(_prepared(a.file), spec)
     sub.to_csv(a.out, index=False, float_format="%.4f")
     print(f"==> {a.out} ({len(sub)} rows)")

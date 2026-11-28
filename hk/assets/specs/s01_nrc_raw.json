@@ -1,0 +1,12 @@
+{
+ "valence": {
+  "recipe": "nrc_raw",
+  "mean": null,
+  "std": null
+ },
+ "arousal": {
+  "recipe": "nrc_raw",
+  "mean": null,
+  "std": null
+ }
+}
