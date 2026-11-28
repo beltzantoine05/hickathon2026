@@ -117,6 +117,11 @@ def _arousal_hot(df) -> np.ndarray:
     return score(df)
 
 
+def _arousal_neg(df) -> np.ndarray:
+    from .arousal_neg import score
+    return score(df)
+
+
 def _arousal_dom(df) -> np.ndarray:
     from .arousal_dom import score
     return score(df)
@@ -198,6 +203,7 @@ RECIPES: dict[str, dict] = {
         "composite_delex": lambda df: _arousal_delex(df),
         # composite_delex + 0.3 z(hot emotions anger/fear/surprise, NRC EmoLex, within chamber), hk/arousal_hot.py
         "delex_hot": lambda df: _arousal_hot(df),
+        "hot_neg": lambda df: _arousal_neg(df),
         # composite_delex + 0.5 z(|best valence - chamber mean|, within chamber), hk/arousal_vint.py
         "delex_vint": lambda df: _arousal_vint(df),
     },
