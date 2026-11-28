@@ -80,6 +80,11 @@ def arousal_intensity(df) -> np.ndarray:
     return _z(eb("A", 30)(df)) + 0.3 * _z(df["ctx_high_arousal_fraction"].to_numpy(dtype="float64"))
 
 
+def _arousal_sentence(df) -> np.ndarray:
+    from .arousal_sentence import score
+    return score(df)
+
+
 def _lexglove(axis: str, df) -> np.ndarray:
     from .lexglove import score
     return score(df, axis)
@@ -89,6 +94,8 @@ RECIPES: dict[str, dict] = {
     "valence": {
         "nrc_raw": _col("nrc_V_mean"),          # lexicon mean on the whole speech (LB 0.27)
         "eb10": eb("V", 10), "eb30": eb("V", 30), "eb100": eb("V", 100),
+        # k = word-level variance / true between-speech variance, estimated without target (STATE 28/11 16h30)
+        "eb_mom": eb("V", 11),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
@@ -98,10 +105,13 @@ RECIPES: dict[str, dict] = {
     "arousal": {
         "nrc_raw": _col("nrc_A_mean"),          # LB 0.13
         "eb10": eb("A", 10), "eb30": eb("A", 30), "eb100": eb("A", 100),
+        "eb_mom": eb("A", 20),
         "eb30_src": eb("A", 30, per_source=True),
         "intensity": arousal_intensity,
         "qmid": quantile_mid("A"),
         "lex_glove": lambda df: _lexglove("A", df),
+        # lexicon arousal + dominance + |valence| + exclamations / "we" / questions (hk/arousal_sentence.py)
+        "sentence": lambda df: _arousal_sentence(df),
     },
 }
 
@@ -155,7 +165,7 @@ def cmd_make(a):
     spec = {"valence": {"recipe": a.valence, "mean": vm, "std": vs},
             "arousal": {"recipe": a.arousal, "mean": am, "std": as_}}
     df = _prepared(C.TEST_FILE)
-    for t, s in spec.items():  # freeze the recipe's own statistics for a batch-independent inference path
+    for t, s in spec.items():
         raw = RECIPES[t][s["recipe"]](df)
         s["src_mean"], s["src_std"] = float(np.nanmean(raw)), float(np.nanstd(raw))
     sub = predict_frame(df, spec)
@@ -164,7 +174,7 @@ def cmd_make(a):
     assert len(sub) == len(tmpl) and not sub.isna().any().any(), "row mismatch or NaN in submission"
     SUB_DIR.mkdir(parents=True, exist_ok=True)
     path = SUB_DIR / f"{a.name}.csv"
-    sub.to_csv(path, index=False, float_format="%.3f")  # full precision = 17 MB -> upload fails; Arousal LB only accepted 3 decimals (7 MB)
+    sub.to_csv(path, index=False, float_format="%.3f")
     row = dict(name=a.name, time=f"{datetime.now():%a %H:%M}", spec=json.dumps(spec), notes=a.notes,
                valence_lb=np.nan, arousal_lb=np.nan)
     log = pd.read_csv(LOG) if LOG.exists() else pd.DataFrame(columns=list(row))
