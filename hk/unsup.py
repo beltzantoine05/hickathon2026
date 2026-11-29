@@ -142,9 +142,9 @@ def _valence_nrc(df) -> np.ndarray:
     return score(df)
 
 
-def _valence_distil(df) -> np.ndarray:
+def _valence_distil(df, weight: float = 0.5) -> np.ndarray:
     from .valence_distil import score
-    return score(df)
+    return score(df, weight)
 
 
 def _valence_nrc6(df) -> np.ndarray:
@@ -210,6 +210,8 @@ RECIPES: dict[str, dict] = {
         "fr2_noglove_t": lambda df: _valence_nrc6(df),
         # 0.5 x s13 + 0.5 x its GloVe-only distillation (LightGBM trained on TRAIN rows) — rule check pending
         "distil": lambda df: _valence_distil(df),
+        # 0.7 x s13 + 0.3 x GloVe distillation (modèle auxiliaire autorisé par le modérateur, sans la cible)
+        "distil30": lambda df: _valence_distil(df, 0.3),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),

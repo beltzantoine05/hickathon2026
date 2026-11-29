@@ -71,11 +71,11 @@ def load() -> dict:
     return joblib.load(ASSET)
 
 
-def score(df: pd.DataFrame) -> np.ndarray:
+def score(df: pd.DataFrame, weight: float = WEIGHT) -> np.ndarray:
     st = load()
     zb = (_base(df) - st["z_base"][0]) / st["z_base"][1]
     zd = (st["model"].predict(df[GLOVE].to_numpy(dtype="float64")) - st["z_distil"][0]) / st["z_distil"][1]
-    return (1 - WEIGHT) * zb + WEIGHT * zd
+    return (1 - weight) * zb + weight * zd
 
 
 if __name__ == "__main__":
