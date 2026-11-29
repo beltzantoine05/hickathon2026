@@ -237,8 +237,18 @@ def _blend6(s, df, st):
     return s
 
 
+def _check_inputs(df: pd.DataFrame) -> None:
+    """Fail loudly (instead of silently degrading) if the external lexicons were not installed on this machine."""
+    fr = df["source"].astype(str).isin(FRENCH).to_numpy()
+    if fr.any() and ("own_V_s" not in df or df.loc[fr, "own_V_s"].isna().all()):
+        raise RuntimeError("NRC VAD lexicon missing: run `python -m hk.nrc download` before predicting.")
+    if (~fr).any() and ("vader_f" not in df or df.loc[~fr, "vader_f"].isna().all()):
+        raise RuntimeError("VADER lexicon missing: run `python -c \"import nltk; nltk.download('vader_lexicon')\"`.")
+
+
 def score6(df: pd.DataFrame) -> np.ndarray:
     """No trained model: NRC (+ French original-text measure), courtesy filter, VADER 1.0, EB shrinkage k = 5."""
+    _check_inputs(df)
     st = json.loads(ASSET6.read_text())
     s = _blend6(_raw6(df, st["mu"]), df, st)
     s = np.where(np.isfinite(s), s, st["s"][0])
