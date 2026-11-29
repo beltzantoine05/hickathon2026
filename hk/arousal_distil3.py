@@ -17,8 +17,8 @@ import pandas as pd
 from .arousal_distil import _base, _glove, load as load_distil
 
 
-def score(df: pd.DataFrame) -> np.ndarray:
-    """Row-wise score (unitless) from frozen models and statistics only."""
+def _views(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """z-scores of the base score, the GloVe distillation and the text distillation (frozen statistics only)."""
     from .arousal_text import z_stats
     st = load_distil()
     zb = (_base(df) - st["z_base"][0]) / st["z_base"][1]
@@ -29,4 +29,20 @@ def score(df: pd.DataFrame) -> np.ndarray:
         zt = np.where(np.isfinite(t), (t - mu) / sd, 0.0)
     else:   # asset missing: text view neutral, score ~ s16 (never loads the asset)
         zt = np.zeros(len(df))
+    return zb, zd, zt
+
+
+def score(df: pd.DataFrame) -> np.ndarray:
+    """s30: the three views, 1/3 each."""
+    zb, zd, zt = _views(df)
     return (zb + zd + zt) / 3
+
+
+def score_meaning(df: pd.DataFrame) -> np.ndarray:
+    """s31 candidate: the two meaning-only views, 1/2 each, without the base score.
+
+    After s30 (0.53), the implied-correlation algebra gives each distilled view ~1.07-1.12 x the base score, and
+    the best mix puts ~0 weight on the base (eda: 0.30-0.55 GloVe / rest text). Equal weights, fixed a priori.
+    If the text asset is missing, this is the GloVe view alone."""
+    _, zd, zt = _views(df)
+    return (zd + zt) / 2
