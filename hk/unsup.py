@@ -293,10 +293,12 @@ def cmd_make(a):
     am, as_ = _scale_arg(a.a_scale)
     spec = {"valence": {"recipe": a.valence, "mean": vm, "std": vs},
             "arousal": {"recipe": a.arousal, "mean": am, "std": as_}}
-    for t, arg in (("valence", a.v_group), ("arousal", a.a_group)):   # e.g. "assemblee:0.43,0.085"
+    for t, arg in (("valence", a.v_group), ("arousal", a.a_group)):   # e.g. "assemblee:0.43,0.085;senat:0.50,0.084"
         if arg:
-            src, ms = arg.split(":"); gm, gs = (float(x) for x in ms.split(","))
-            spec[t]["group"] = {src: {"mean": gm, "std": gs}}
+            spec[t]["group"] = {}
+            for part in arg.split(";"):
+                src, ms = part.split(":"); gm, gs = (float(x) for x in ms.split(","))
+                spec[t]["group"][src] = {"mean": gm, "std": gs}
     df = _load(C.TEST_FILE, None)   # cached preprocessing (key = PREP_VERSION); predict still recomputes from raw
     for t, s in spec.items():   # freeze the recipe's own statistics (global and per group) for a batch-independent path
         raw = RECIPES[t][s["recipe"]](df)
