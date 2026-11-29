@@ -245,6 +245,8 @@ RECIPES: dict[str, dict] = {
         "distil_meaning_only": lambda df: _valence_distil_text(df, (0.0, 0.5, 0.5)),
         # PROBE: s26b + 1.0 z_c(log_n_words) (does the valence target depend on length? cf. arousal s35), hk/valence_length.py
         "heavy_len_probe": lambda df: __import__("hk.valence_length", fromlist=["score"]).score(df),
+        # FINAL candidate: s26b - 0.35 z_c(log_n_words) (probe s37 = 0.31), hk/valence_length.py
+        "heavy_short": lambda df: __import__("hk.valence_length", fromlist=["score"]).score(df, -0.35),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),

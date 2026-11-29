@@ -29,7 +29,7 @@ candidat aux soumissions déjà notées.
 ## Le comparateur retenu : taille du changement × efficacité
 - **Taille du changement** entre deux prédictions standardisées : d = √(2(1 − r)), où r est leur corrélation. C'est la
   distance entre deux classements. L'écart de corrélation avec la cible est mathématiquement borné par d.
-- **Efficacité** = variation du score / d, mesurée sur nos **12 paires de soumissions de même calage** (figure) : de
+- **Efficacité** = variation du score / d, mesurée sur nos **13 paires de soumissions de même calage** (figure) : de
   **−0,13** (s10→s11, liste de politesse étendue) à **+0,19** (s07→s09, deuxième mesure sur le texte français).
   La médiane des gains vaut +0,08.
 - **Règle de décision.** On calcule le mouvement possible d × [−0,13 ; +0,19]. Si d < 0,07, le mouvement reste
@@ -60,10 +60,24 @@ candidat aux soumissions déjà notées.
   base ne changeait rien, il faut la garder. Pour les autres idées, la direction attendue est négative ou nulle et le
   mouvement reste sous l'arrondi : on ne les soumet pas, c'est aussi un choix de **frugalité**.
 
+## Quand le comparateur ne suffit plus : la sonde
+Le comparateur dit **combien** un changement peut bouger le score, pas **dans quel sens**. Pour une direction
+nouvelle et inconnue, on pose donc la question directement au leaderboard avec une **sonde** : un gros changement
+volontaire, à calage identique, dont le score se lit par une grille de lecture fixée avant de soumettre. Avec le même
+calage, CCC_sonde / CCC_référence = (ρ0 + ρL) / (ρ0·√(2 + 2c)), où c est la corrélation, connue, entre notre score et
+la nouvelle variable. Ce rapport donne la corrélation ρL de la variable avec la cible, **sans connaître l'échelle de la
+cible**, puis le poids optimal.
+- **Longueur du discours** (idée venue de l'arousal, où la sonde s35 avait révélé l'effet, puis s36 l'avait confirmé à
+  0,58 pour 0,585 prévu). En valence, la sonde s37 (+1 fois la longueur) est tombée à 0,31 : les discours **courts**
+  sont plus positifs. Le calcul a donné un poids optimal de −0,36 à −0,40 et un score attendu de 0,64 à 0,66.
+  **s38 (poids −0,35) : 0,64**, notre record final. Deux soumissions ont suffi : une pour la question, une pour la réponse.
+- C'est le complément du comparateur : le comparateur trie les idées à petite taille (inutile de les soumettre), et
+  la sonde mesure en une soumission une direction nouvelle de grande taille.
+
 ## Limites (à dire au jury)
 - Le comparateur donne la **taille** d'un mouvement possible, pas son **sens**. Le sens vient du raisonnement et des
   analogies, pas de l'outil.
-- L'efficacité est estimée sur 12 paires. Chaque estimation porte un bruit d'arrondi de ±0,007/d, soit environ ±0,03
+- L'efficacité est estimée sur 13 paires. Chaque estimation porte un bruit d'arrondi de ±0,007/d, soit environ ±0,03
   à 0,05 pour les petites paires.
 - Les variantes appliquées à la base gardent les distillations figées, ce qui dilue leur effet (la base ne pèse que
   30 %). Réentraîner les distillations sur une base modifiée agrandirait d, mais sans fournir de direction.

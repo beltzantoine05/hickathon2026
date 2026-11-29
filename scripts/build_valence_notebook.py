@@ -2,7 +2,7 @@
 
 Run:  .venv/bin/python scripts/build_valence_notebook.py
 The notebook recomputes every step explicitly (frozen parameters shown) and checks at the end that the result is
-identical to the official pipeline (`python -m hk.unsup predict --name s26b_distil_heavy`).
+identical to the official pipeline (`python -m hk.unsup predict --name s38_valence_short`).
 """
 from pathlib import Path
 
@@ -22,9 +22,9 @@ md("""
 
 **Objectif.** Prédire, pour chaque discours parlementaire, la valence `valence_chunks_weighted_mean` (entre 0 et 1).
 Il n'y a **pas d'étiquettes d'entraînement** : la cible est construite à partir de lexiques, de règles et d'un calage
-sur la métrique (CCC de Lin), étape par étape. Score obtenu sur le leaderboard intermédiaire : **0,61**.
+sur la métrique (CCC de Lin), étape par étape. Score obtenu sur le leaderboard intermédiaire : **0,64**.
 
-**Vue d'ensemble de la recette** (soumission `s26b_distil_heavy`) :
+**Vue d'ensemble de la recette** (soumission `s38_valence_short`) :
 
 | # | Étape | Idée en une phrase |
 |---|---|---|
@@ -36,7 +36,8 @@ sur la métrique (CCC de Lin), étape par étape. Score obtenu sur le leaderboar
 | 6 | VADER | un 2ᵉ instrument anglais (lexique + règles) |
 | 7 | Distillation GloVe | un petit modèle auxiliaire garde la part du score expliquée par le sens global |
 | 8 | Distillation texte | un 2ᵉ modèle auxiliaire (TF-IDF + ridge) garde la part du score expliquée par les mots du texte |
-| 9 | Calage par parlement | moyenne et écart-type de chaque parlement ajustés à ceux de la cible |
+| 9 | Longueur du discours | à sens égal, les discours courts sont plus positifs (découvert par une sonde du leaderboard) |
+| 10 | Calage par parlement | moyenne et écart-type de chaque parlement ajustés à ceux de la cible |
 
 **Ressources externes** (documentées comme demandé par les organisateurs) : lexique **NRC VAD v2.1** et sa
 traduction française (v1), **NLTK** (VADER, raciniseur Snowball), **scikit-learn / LightGBM**. Aucun modèle
@@ -56,7 +57,7 @@ import pandas as pd
 
 INPUT_FILE = "logs/test10k.csv"          # fichier à prédire (chemin relatif au projet, ou absolu)
 OUTPUT_FILE = "predictions_valence.csv"  # fichier de sortie
-SPEC_NAME = "s26b_distil_heavy"            # recette et calage figés de la soumission finale
+SPEC_NAME = "s38_valence_short"             # recette et calage figés de la soumission finale
 
 import os
 ROOT = Path.cwd()
@@ -231,7 +232,30 @@ print(f"corrélations avec le score de base : GloVe {np.corrcoef(zb, zd)[0, 1]:.
 """)
 
 md("""
-## 11. Étape 9 — Calage par parlement
+## 11. Étape 9 — Longueur du discours
+Notre score était presque indépendant de la longueur du discours dans chaque parlement. Une **sonde** du leaderboard
+(s37 : on ajoute la longueur avec un poids +1) a fait tomber le score de 0,61 à 0,31 : la cible est donc plus **élevée
+pour les discours courts** (même constat qu'en arousal). La valeur des deux scores donne le poids optimal (−0,36 à
+−0,40) ; on retient **−0,35**. Les deux termes sont standardisés **dans chaque parlement**, avec des statistiques
+figées (`hk/assets/valence_length.json`). Explication plausible : la cible est une moyenne de morceaux de texte ;
+une intervention courte (« Très bien ! », « Bravo ») tient en un seul morceau, souvent marqué, alors qu'un long
+discours moyenne beaucoup de passages neutres.
+
+*Gain mesuré : +0,03 (s26b → s38), prévu 0,64–0,66.*
+""")
+code("""
+from hk import valence_length as L
+from hk.arousal_composite import _within_source
+stL = L.load()
+t = pd.DataFrame({"r": score, "L": df["log_n_words"].to_numpy(float), "source": src})
+score = _within_source(t, "r", stL["r"]) + L.LAM_FINAL * _within_source(t, "L", stL["L"])
+assert np.allclose(score, L.score(df, L.LAM_FINAL))       # contrôle : = la recette officielle
+print(f"poids de la longueur : {L.LAM_FINAL} | corrélation score / longueur par parlement :",
+      {p: round(float(np.corrcoef(score[src == p], t.L[src == p])[0, 1]), 2) for p in np.unique(src)})
+""")
+
+md("""
+## 12. Étape 10 — Calage par parlement
 La CCC pénalise une mauvaise moyenne ou un mauvais écart-type, même si le classement est bon. Chaque parlement reçoit
 une **transformation affine fixe** : `prédiction = moyenne_visée + écart-type_visé × (score − moyenne_score) / écart-type_score`,
 bornée dans [0, 1]. Les valeurs visées viennent de sondes du leaderboard (autorisées par les organisateurs) ;
@@ -252,7 +276,7 @@ pd.DataFrame({parl: {"moyenne visée": g["mean"], "écart-type visé": g["std"]}
 """)
 
 md("""
-## 12. Contrôles et écriture du fichier
+## 13. Contrôles et écriture du fichier
 - aucune valeur manquante, valeurs dans [0, 1], un identifiant par ligne ;
 - **égalité avec le pipeline officiel** (`hk.unsup.predict_frame`, qui a produit la soumission) ;
 - temps total d'exécution.

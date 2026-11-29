@@ -20,7 +20,8 @@ from . import config as C
 from .arousal_composite import _within_source
 
 ASSET = C.ROOT / "hk" / "assets" / "valence_length.json"
-LAM = 1.0
+LAM = 1.0          # probe s37 -> LB 0.31 (s26b 0.61): short speeches have HIGHER valence
+LAM_FINAL = -0.35  # optimum from the probe (per-chamber c, LB rounding): -0.36..-0.40, expected 0.64-0.66
 
 
 def _frame(df: pd.DataFrame) -> pd.DataFrame:

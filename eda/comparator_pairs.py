@@ -25,6 +25,7 @@ PAIRS = [  # (A, B, what changed) — ranking changes only, same scale/calibrati
     ("s24_distil30_calibrated", "s26b_distil_heavy", "+ distillation texte (0,3/0,35/0,35)"),
     ("s25_distil50_calibrated", "s26b_distil_heavy", "GloVe 50 % -> GloVe 35 % + texte 35 %"),
     ("s26b_distil_heavy", "s33_distil_only", "base retirée (GloVe 0,5 + texte 0,5)"),
+    ("s26b_distil_heavy", "s38_valence_short", "longueur −0,35 (après la sonde s37)"),
 ]
 
 
