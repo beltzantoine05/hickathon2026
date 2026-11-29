@@ -46,3 +46,15 @@ def score_meaning(df: pd.DataFrame) -> np.ndarray:
     If the text asset is missing, this is the GloVe view alone."""
     _, zd, zt = _views(df)
     return (zd + zt) / 2
+
+
+def score_gen2(df: pd.DataFrame) -> np.ndarray:
+    """s32 candidate: s30 with the second-generation text view (all train speeches, teacher = s16), 1/3 each.
+    Falls back to the first-generation text view if text_distil2 is unavailable."""
+    zb, zd, zt = _views(df)
+    t = df["text_distil2"].to_numpy(dtype="float64") if "text_distil2" in df.columns else np.full(len(df), np.nan)
+    if np.isfinite(t).any():
+        from .arousal_text2 import z_stats
+        mu, sd = z_stats()
+        zt = np.where(np.isfinite(t), (t - mu) / sd, 0.0)
+    return (zb + zd + zt) / 3
