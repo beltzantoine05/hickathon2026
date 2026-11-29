@@ -1,0 +1,16 @@
+{
+ "valence": {
+  "recipe": "eb_mom",
+  "mean": null,
+  "std": null,
+  "src_mean": 0.5631327786477375,
+  "src_std": 0.023658039470361356
+ },
+ "arousal": {
+  "recipe": "delex_notrain",
+  "mean": 0.5,
+  "std": 0.075,
+  "src_mean": 7.416241680497682e-16,
+  "src_std": 0.7891094602481649
+ }
+}

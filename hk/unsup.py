@@ -127,6 +127,11 @@ def _arousal_distil(df) -> np.ndarray:
     return score(df)
 
 
+def _arousal_notrain(df) -> np.ndarray:
+    from .arousal_notrain import score
+    return score(df)
+
+
 def _arousal_dom(df) -> np.ndarray:
     from .arousal_dom import score
     return score(df)
@@ -231,6 +236,7 @@ RECIPES: dict[str, dict] = {
         "delex_hot": lambda df: _arousal_hot(df),
         "hot_neg": lambda df: _arousal_neg(df),
         "delex_distil": lambda df: _arousal_distil(df),
+        "delex_notrain": lambda df: _arousal_notrain(df),
         # composite_delex + 0.5 z(|best valence - chamber mean|, within chamber), hk/arousal_vint.py
         "delex_vint": lambda df: _arousal_vint(df),
     },
