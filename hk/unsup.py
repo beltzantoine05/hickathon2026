@@ -243,6 +243,8 @@ RECIPES: dict[str, dict] = {
         # strong two-source distillation: 0.3 base + 0.35 GloVe + 0.35 text
         "distil_glove_text_heavy": lambda df: _valence_distil_text(df, (0.3, 0.35, 0.35)),
         "distil_meaning_only": lambda df: _valence_distil_text(df, (0.0, 0.5, 0.5)),
+        # PROBE: s26b + 1.0 z_c(log_n_words) (does the valence target depend on length? cf. arousal s35), hk/valence_length.py
+        "heavy_len_probe": lambda df: __import__("hk.valence_length", fromlist=["score"]).score(df),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
