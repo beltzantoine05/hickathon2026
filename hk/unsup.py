@@ -30,7 +30,7 @@ TARGET_COLS = {"valence": "valence_chunks_weighted_mean", "arousal": "arousal_ch
 LOG = C.ART_DIR / "unsup_submissions.csv"
 SPEC_DIR = C.ROOT / "hk" / "assets" / "specs"   # tracked copies of each spec (live assessment from a clean clone)
 SUB_DIR = C.ART_DIR / "submissions"
-BUDGET = 20  # per leaderboard (raised from 10 by the organisers, sat. 28 nov.)
+BUDGET = 24  # per leaderboard (20, then +4 granted sun. 29 nov.)
 
 
 # ---------------------------------------------------------------- recipes (row-wise, no target)

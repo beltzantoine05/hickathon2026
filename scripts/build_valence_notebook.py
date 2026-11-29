@@ -2,7 +2,7 @@
 
 Run:  .venv/bin/python scripts/build_valence_notebook.py
 The notebook recomputes every step explicitly (frozen parameters shown) and checks at the end that the result is
-identical to the official pipeline (`python -m hk.unsup predict --name s24_distil30_calibrated`).
+identical to the official pipeline (`python -m hk.unsup predict --name s26b_distil_heavy`).
 """
 from pathlib import Path
 
@@ -22,9 +22,9 @@ md("""
 
 **Objectif.** Prédire, pour chaque discours parlementaire, la valence `valence_chunks_weighted_mean` (entre 0 et 1).
 Il n'y a **pas d'étiquettes d'entraînement** : la cible est construite à partir de lexiques, de règles et d'un calage
-sur la métrique (CCC de Lin), étape par étape. Score obtenu sur le leaderboard intermédiaire : **0,60**.
+sur la métrique (CCC de Lin), étape par étape. Score obtenu sur le leaderboard intermédiaire : **0,61**.
 
-**Vue d'ensemble de la recette** (soumission `s24_distil30_calibrated`) :
+**Vue d'ensemble de la recette** (soumission `s26b_distil_heavy`) :
 
 | # | Étape | Idée en une phrase |
 |---|---|---|
@@ -35,11 +35,12 @@ sur la métrique (CCC de Lin), étape par étape. Score obtenu sur le leaderboar
 | 5 | Intensifieurs | « très », « deeply » accentuent l'écart à la neutralité |
 | 6 | VADER | un 2ᵉ instrument anglais (lexique + règles) |
 | 7 | Distillation GloVe | un petit modèle auxiliaire garde la part du score expliquée par le sens global |
-| 8 | Calage par parlement | moyenne et écart-type de chaque parlement ajustés à ceux de la cible |
+| 8 | Distillation texte | un 2ᵉ modèle auxiliaire (TF-IDF + ridge) garde la part du score expliquée par les mots du texte |
+| 9 | Calage par parlement | moyenne et écart-type de chaque parlement ajustés à ceux de la cible |
 
 **Ressources externes** (documentées comme demandé par les organisateurs) : lexique **NRC VAD v2.1** et sa
-traduction française (v1), **NLTK** (VADER, raciniseur Snowball). Aucun modèle pré-entraîné ; le seul modèle
-entraîné (étape 7) apprend **notre propre score** à partir des GloVe fournis, jamais la cible (autorisé par écrit
+traduction française (v1), **NLTK** (VADER, raciniseur Snowball), **scikit-learn / LightGBM**. Aucun modèle
+pré-entraîné ; les deux modèles entraînés (étapes 7 et 8, de zéro, sur le train) apprennent **notre propre score** à partir des GloVe fournis, jamais la cible (autorisé par écrit
 par les organisateurs).
 """)
 
@@ -55,7 +56,7 @@ import pandas as pd
 
 INPUT_FILE = "logs/test10k.csv"          # fichier à prédire (chemin relatif au projet, ou absolu)
 OUTPUT_FILE = "predictions_valence.csv"  # fichier de sortie
-SPEC_NAME = "s24_distil30_calibrated"    # recette et calage figés de la soumission finale
+SPEC_NAME = "s26b_distil_heavy"            # recette et calage figés de la soumission finale
 
 import os
 ROOT = Path.cwd()
@@ -88,10 +89,14 @@ md("""
 - **`own_V_s` / `own_n_s`** : notre valence NRC sur le **texte français d'origine** (mots ramenés à leur racine, Snowball) et le nombre de mots reconnus ;
 - **`own_V_f` / `own_n_f`** : notre valence NRC sur le texte anglais, **sans les mots de politesse et de procédure** ;
 - **`vader_f`** : le score VADER des discours anglais (lexique de politesse retiré aussi).
+
+Le prétraitement ne garde pas le texte brut : on le réattache depuis le fichier d'entrée (il sert à l'étape 8).
 """)
 code("""
 from hk.data import _prepared
 df = _prepared(INPUT_FILE)
+from hk.data import _read
+df = df.assign(clean_text=_read(INPUT_FILE, usecols=["id", "clean_text"]).set_index("id")["clean_text"].reindex(df["id"]).to_numpy())
 src = df["source"].astype(str).to_numpy()
 FR = np.isin(src, ["assemblee", "senat"]); EN = ~FR
 print(f"{len(df):,} discours | répartition : {pd.Series(src).value_counts().to_dict()}")
@@ -192,8 +197,7 @@ md("""
 ## 9. Étape 7 — Distillation GloVe (modèle auxiliaire)
 Un LightGBM a été entraîné **une fois**, sur 300 000 discours du **train**, à reproduire **notre score de base**
 à partir des 50 coordonnées GloVe seules (le sens global du discours). Il ne voit jamais la cible. Sa prédiction garde la
-part du score expliquée par le sens et lisse le bruit des mots isolés. Score final = **70 %** score de base + **30 %**
-version distillée.
+part du score expliquée par le sens et lisse le bruit des mots isolés. Elle compte pour **35 %** du score final (étape 8).
 
 *Gain mesuré : +0,02 (s21b → s24). Le modèle est figé dans `hk/assets/valence_distil.joblib`.*
 """)
@@ -204,12 +208,30 @@ dst = D.load()
 zb = (V.score6(df) - dst["z_base"][0]) / dst["z_base"][1]          # même score de base, standardisé comme à l'entraînement
 assert np.allclose(V.score6(df), z_base)                           # contrôle : notre calcul pas à pas = la recette
 zd = (dst["model"].predict(df[GLOVE].to_numpy(float)) - dst["z_distil"][0]) / dst["z_distil"][1]
-score = 0.7 * zb + 0.3 * zd
 print(f"corrélation score de base / version distillée : {np.corrcoef(zb, zd)[0, 1]:.2f}")
 """)
 
 md("""
-## 10. Étape 8 — Calage par parlement
+## 10. Étape 8 — Distillation par le texte (2ᵉ modèle auxiliaire)
+Même idée que l'étape 7, avec une autre vue du discours : les **mots du texte d'origine**. Un TF-IDF (mots et paires
+de mots, 100 000 termes) suivi d'une régression ridge a été entraîné **une fois**, de zéro, sur les 300 000 mêmes
+discours du **train**, à reproduire notre score de base (R² hors échantillon 0,77). Jamais la cible.
+Les deux distillations lissent des bruits différents ; score final = **30 %** base + **35 %** GloVe + **35 %** texte.
+
+*Gain mesuré : +0,01 (s24 → s26b), alors que s25 (plus de GloVe seul) n'avait rien gagné. Modèle figé dans
+`hk/assets/valence_distil_text.joblib`.*
+""")
+code("""
+from hk import valence_distil_text as T
+zt = T.text_distil(df)                                     # texte -> score distillé, standardisé
+score = 0.3 * zb + 0.35 * zd + 0.35 * zt
+assert np.allclose(score, T.score(df, (0.3, 0.35, 0.35)))  # contrôle : = la recette officielle
+print(f"corrélations avec le score de base : GloVe {np.corrcoef(zb, zd)[0, 1]:.2f}, texte {np.corrcoef(zb, zt)[0, 1]:.2f}, "
+      f"GloVe/texte {np.corrcoef(zd, zt)[0, 1]:.2f}")
+""")
+
+md("""
+## 11. Étape 9 — Calage par parlement
 La CCC pénalise une mauvaise moyenne ou un mauvais écart-type, même si le classement est bon. Chaque parlement reçoit
 une **transformation affine fixe** : `prédiction = moyenne_visée + écart-type_visé × (score − moyenne_score) / écart-type_score`,
 bornée dans [0, 1]. Les valeurs visées viennent de sondes du leaderboard (autorisées par les organisateurs) ;
@@ -230,7 +252,7 @@ pd.DataFrame({parl: {"moyenne visée": g["mean"], "écart-type visé": g["std"]}
 """)
 
 md("""
-## 11. Contrôles et écriture du fichier
+## 12. Contrôles et écriture du fichier
 - aucune valeur manquante, valeurs dans [0, 1], un identifiant par ligne ;
 - **égalité avec le pipeline officiel** (`hk.unsup.predict_frame`, qui a produit la soumission) ;
 - temps total d'exécution.
