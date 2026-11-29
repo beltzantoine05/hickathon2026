@@ -52,7 +52,7 @@ vérifier qu'ils donnent bien les modèles figés utilisés ici.
 | Fonction importée | Fichier | Rôle |
 |---|---|---|
 | `nrc.lexicons`, `nrc.speech_scores` | `hk/nrc.py` | lecture des lexiques ; valence NRC d'un texte (négation, racines françaises, filtre de politesse) |
-| `preprocess.prepare_frame`, `preprocess.add_own_nrc` (via `data._prepared`) | `hk/preprocess.py`, `hk/data.py` | prétraitement : nos mesures NRC et VADER par discours |
+| `preprocess.prepare_frame`, `preprocess.add_own_nrc`, `data.reduce_memory` | `hk/preprocess.py`, `hk/data.py` | prétraitement : nos mesures NRC et VADER par discours |
 | `valence_distil.fit` / `load` | `hk/valence_distil.py` | entraînement / chargement du modèle GloVe (étape 7) |
 | `valence_distil_text.fit` / `load` | `hk/valence_distil_text.py` | entraînement / chargement du modèle texte (étape 8) |
 | `valence_length.fit` / `load` | `hk/valence_length.py` | statistiques figées de la longueur (étape 9) |
@@ -73,8 +73,9 @@ import json, time
 import numpy as np
 import pandas as pd
 
-INPUT_FILE = None                       # fichier à prédire (même format que x_test_final.csv) ; None = démo :
-                                        # 2 500 discours de chaque parlement tirés du jeu de test
+INPUT_FILE = "data/x_test_final.csv"    # fichier de l'examinateur (ex. "train.csv"), format de x_*_final.csv
+N_ROWS = 10000                          # consigne de l'assessment : seulement les 10 000 premières lignes
+DEMO_4_PARLEMENTS = False               # True = démo : 2 500 discours de chaque parlement (toutes les étapes visibles)
 OUTPUT_FILE = "predictions_valence.csv"  # fichier de sortie
 SPEC_NAME = "s38_valence_short"             # recette et calage figés de la soumission finale
 
@@ -83,7 +84,7 @@ ROOT = Path.cwd()
 while not (ROOT / "hk").exists() and ROOT != ROOT.parent:   # le notebook peut être lancé depuis un sous-dossier
     ROOT = ROOT.parent
 os.chdir(ROOT)
-if INPUT_FILE is None:                  # démo : échantillon mixte, pour que chaque étape (FR et EN) soit visible
+if DEMO_4_PARLEMENTS:                   # démo : échantillon mixte, pour que chaque étape (FR et EN) soit visible
     INPUT_FILE = "logs/demo_mixed_10k.csv"
     x = pd.read_parquet("data/parquet/x_test_final.parquet")
     x = x.groupby("source", observed=True, group_keys=False).sample(2500, random_state=0)
@@ -116,13 +117,16 @@ md("""
 - **`own_V_f` / `own_n_f`** : notre valence NRC sur le texte anglais, **sans les mots de politesse et de procédure** ;
 - **`vader_f`** : le score VADER des discours anglais (lexique de politesse retiré aussi).
 
-Le prétraitement ne garde pas le texte brut : on le réattache depuis le fichier d'entrée (il sert à l'étape 8).
+Lecture exactement comme demandé pour l'assessment : `pd.read_csv(INPUT_FILE, nrows=10000)`. Le texte brut
+(`clean_text`) est gardé à part pour l'étape 8.
 """)
 code("""
-from hk.data import _prepared
-df = _prepared(INPUT_FILE)
-from hk.data import _read
-df = df.assign(clean_text=_read(INPUT_FILE, usecols=["id", "clean_text"]).set_index("id")["clean_text"].reindex(df["id"]).to_numpy())
+from hk.preprocess import prepare_frame
+from hk.data import reduce_memory
+raw = pd.read_csv(INPUT_FILE, nrows=N_ROWS, low_memory=False)         # import limité aux 10 000 premières lignes
+assert {"id", "source", "clean_text"} <= set(raw.columns), "colonnes id / source / clean_text attendues"
+df = reduce_memory(prepare_frame(raw.copy()))
+df = df.assign(clean_text=raw.set_index("id")["clean_text"].reindex(df["id"]).to_numpy())
 src = df["source"].astype(str).to_numpy()
 FR = np.isin(src, ["assemblee", "senat"]); EN = ~FR
 print(f"{len(df):,} discours | répartition : {pd.Series(src).value_counts().to_dict()}")

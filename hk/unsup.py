@@ -408,10 +408,10 @@ def cmd_predict(a):
     else:
         log = pd.read_csv(LOG)
         spec = json.loads(log.loc[log.name == a.name, "spec"].iloc[0])
-    df = _prepared(a.file)
+    df = _prepared(a.file, a.nrows)
     if "clean_text" not in df:   # preprocessing drops the text; text-based recipes need it back (any input file)
         from .data import _read
-        raw = _read(a.file, usecols=["id", "clean_text"])
+        raw = _read(a.file, nrows=a.nrows, usecols=["id", "clean_text"])
         df["clean_text"] = raw.set_index("id")["clean_text"].reindex(df["id"]).to_numpy()
     sub = predict_frame(df, spec)
     sub.to_csv(a.out, index=False, float_format="%.4f")
@@ -434,7 +434,9 @@ def main():
     p.add_argument("--valence-lb", type=float); p.add_argument("--arousal-lb", type=float); p.set_defaults(fn=cmd_record)
     sp.add_parser("status").set_defaults(fn=cmd_status)
     p = sp.add_parser("predict"); p.add_argument("--name", required=True); p.add_argument("--file", required=True)
-    p.add_argument("--out", default="predictions.csv"); p.set_defaults(fn=cmd_predict)
+    p.add_argument("--out", default="predictions.csv")
+    p.add_argument("--nrows", type=int, default=None, help="read only the first N rows (assessment: 10000)")
+    p.set_defaults(fn=cmd_predict)
     a = ap.parse_args()
     a.fn(a)
 
