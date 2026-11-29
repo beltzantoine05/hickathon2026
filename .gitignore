@@ -17,3 +17,4 @@ predictions_valence.csv
 !hk/assets/arousal_text.joblib
 !hk/assets/valence_distil_text.joblib
 !hk/assets/arousal_text2.joblib
+predictions_arousal.csv
