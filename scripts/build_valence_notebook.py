@@ -41,8 +41,26 @@ sur la métrique (CCC de Lin), étape par étape. Score obtenu sur le leaderboar
 
 **Ressources externes** (documentées comme demandé par les organisateurs) : lexique **NRC VAD v2.1** et sa
 traduction française (v1), **NLTK** (VADER, raciniseur Snowball), **scikit-learn / LightGBM**. Aucun modèle
-pré-entraîné ; les deux modèles entraînés (étapes 7 et 8, de zéro, sur le train) apprennent **notre propre score** à partir des GloVe fournis, jamais la cible (autorisé par écrit
-par les organisateurs).
+pré-entraîné. Les deux modèles des étapes 7 et 8 sont entraînés de zéro, sur le train, à reproduire **notre propre
+score** (aucune étiquette n'existe dans cette tâche) ; modèles auxiliaires autorisés par écrit par les organisateurs.
+
+**Transparence du code.** Le notebook recalcule lui-même chaque étape de la recette. Les seules fonctions importées
+du dossier `hk/` (le même code que celui qui a produit les soumissions) sont listées ci-dessous ; leur code source
+complet est affiché en **annexe A**, et l'**annexe B** réentraîne les deux modèles auxiliaires depuis le train pour
+vérifier qu'ils donnent bien les modèles figés utilisés ici.
+
+| Fonction importée | Fichier | Rôle |
+|---|---|---|
+| `nrc.lexicons`, `nrc.speech_scores` | `hk/nrc.py` | lecture des lexiques ; valence NRC d'un texte (négation, racines françaises, filtre de politesse) |
+| `preprocess.prepare_frame`, `preprocess.add_own_nrc` (via `data._prepared`) | `hk/preprocess.py`, `hk/data.py` | prétraitement : nos mesures NRC et VADER par discours |
+| `valence_distil.fit` / `load` | `hk/valence_distil.py` | entraînement / chargement du modèle GloVe (étape 7) |
+| `valence_distil_text.fit` / `load` | `hk/valence_distil_text.py` | entraînement / chargement du modèle texte (étape 8) |
+| `valence_length.fit` / `load` | `hk/valence_length.py` | statistiques figées de la longueur (étape 9) |
+| `unsup.predict_frame` | `hk/unsup.py` | pipeline officiel, utilisé **seulement** pour le contrôle final d'égalité |
+
+Tous ces fichiers ont été écrits pendant le hackathon (historique git), sauf `hk/data.py` et `hk/config.py` :
+utilitaires génériques de notre kit préparé avant la sortie du sujet (lecture des CSV, chemins), sans aucune méthode
+propre à la tâche.
 """)
 
 md("""
@@ -55,7 +73,8 @@ import json, time
 import numpy as np
 import pandas as pd
 
-INPUT_FILE = "logs/test10k.csv"          # fichier à prédire (chemin relatif au projet, ou absolu)
+INPUT_FILE = None                       # fichier à prédire (même format que x_test_final.csv) ; None = démo :
+                                        # 2 500 discours de chaque parlement tirés du jeu de test
 OUTPUT_FILE = "predictions_valence.csv"  # fichier de sortie
 SPEC_NAME = "s38_valence_short"             # recette et calage figés de la soumission finale
 
@@ -64,6 +83,12 @@ ROOT = Path.cwd()
 while not (ROOT / "hk").exists() and ROOT != ROOT.parent:   # le notebook peut être lancé depuis un sous-dossier
     ROOT = ROOT.parent
 os.chdir(ROOT)
+if INPUT_FILE is None:                  # démo : échantillon mixte, pour que chaque étape (FR et EN) soit visible
+    INPUT_FILE = "logs/demo_mixed_10k.csv"
+    x = pd.read_parquet("data/parquet/x_test_final.parquet")
+    x = x.groupby("source", observed=True, group_keys=False).sample(2500, random_state=0)
+    txt = pd.read_parquet("data/parquet/x_test_final_text.parquet").set_index("id")["clean_text"]
+    x.assign(clean_text=txt.reindex(x["id"]).to_numpy()).to_csv(INPUT_FILE, index=False)
 spec = json.loads((ROOT / "hk/assets/specs" / f"{SPEC_NAME}.json").read_text())["valence"]
 t_start = time.time()
 print("projet :", ROOT, "| recette :", spec["recipe"])
@@ -149,7 +174,8 @@ code("""
 vf, nf = df["own_V_f"].to_numpy(float), df["own_n_f"].to_numpy(float)
 ok = EN & np.isfinite(vf) & (nf > 0)
 m[ok], n[ok] = vf[ok], nf[ok]
-print(f"{ok.sum():,} discours anglais remplacés par la mesure sans politesse")
+print(f"{EN.sum():,} discours anglais dans le fichier, dont {ok.sum():,} remplacés par la mesure sans politesse"
+      + ("" if EN.any() else " (fichier sans discours anglais : étape sans effet)"))
 """)
 
 md(f"""
@@ -191,13 +217,18 @@ new = (s[en] - st6["en"][0]) / st6["en"][1] + V.VADER6 * (v[en] - st6["vader"][0
 s[en] = (new - st6["new"][0]) / st6["new"][1] * st6["en"][1] + st6["en"][0]
 s = np.where(np.isfinite(s), s, st6["s"][0])
 z_base = (s - st6["s"][0]) / st6["s"][1]            # score de base standardisé (= recette s13, 0,56)
-print(f"score de base : moyenne {z_base.mean():+.3f}, écart-type {z_base.std():.3f}")
+print(f"score de base standardisé : moyenne {z_base.mean():+.3f}, écart-type {z_base.std():.3f}")
+# z_base = (s − moyenne) / écart-type, avec la moyenne et l'écart-type FIGÉS sur tout le jeu de test (4 parlements) :
+# la transformation est la même pour tout fichier. Sur un fichier donné, la moyenne n'est donc pas exactement 0
+# (négative si le fichier contient surtout des parlements un peu moins positifs que la moyenne). Ce n'est pas une
+# valence négative : l'échelle finale [0, 1] est fixée à l'étape 10.
+print("par parlement :", {p: round(float(z_base[src == p].mean()), 3) for p in np.unique(src)})
 """)
 
 md("""
 ## 9. Étape 7 — Distillation GloVe (modèle auxiliaire)
 Un LightGBM a été entraîné **une fois**, sur 300 000 discours du **train**, à reproduire **notre score de base**
-à partir des 50 coordonnées GloVe seules (le sens global du discours). Il ne voit jamais la cible. Sa prédiction garde la
+à partir des 50 coordonnées GloVe seules (le sens global du discours). Sa prédiction garde la
 part du score expliquée par le sens et lisse le bruit des mots isolés. Elle compte pour **35 %** du score final (étape 8).
 
 *Gain mesuré : +0,02 (s21b → s24). Le modèle est figé dans `hk/assets/valence_distil.joblib`.*
@@ -214,17 +245,37 @@ print(f"corrélation score de base / version distillée : {np.corrcoef(zb, zd)[0
 
 md("""
 ## 10. Étape 8 — Distillation par le texte (2ᵉ modèle auxiliaire)
-Même idée que l'étape 7, avec une autre vue du discours : les **mots du texte d'origine**. Un TF-IDF (mots et paires
-de mots, 100 000 termes) suivi d'une régression ridge a été entraîné **une fois**, de zéro, sur les 300 000 mêmes
-discours du **train**, à reproduire notre score de base (R² hors échantillon 0,77). Jamais la cible.
-Les deux distillations lissent des bruits différents ; score final = **30 %** base + **35 %** GloVe + **35 %** texte.
+Même idée que l'étape 7, avec une autre vue du discours : les **mots du texte d'origine**.
+
+**TF-IDF** (*term frequency – inverse document frequency*) transforme chaque discours en un vecteur de nombres :
+une case par mot ou paire de mots du vocabulaire (100 000 termes, ceux présents dans au moins 5 discours). La valeur
+d'une case est grande si le terme est **fréquent dans ce discours** (TF, ici en logarithme) mais **rare dans
+l'ensemble des discours** (IDF) : « the » ou « de » ne pèsent presque rien, « scandale » ou « remercie » pèsent
+beaucoup. Chaque vecteur est ensuite normalisé, pour que la longueur du discours ne compte pas.
+
+**Régression ridge** : une régression linéaire, `score ≈ Σ poids_terme × TF-IDF_terme`, dont les poids sont
+**pénalisés** (pénalité α = 3 sur la somme des carrés des poids). Avec 100 000 termes et des termes rares, une
+régression ordinaire « apprendrait par cœur » ; la pénalité garde des poids petits et stables. Le modèle est
+linéaire, donc lisible : chaque terme a un poids, positif ou négatif (affichés ci-dessous).
+
+**Ce qu'il apprend.** Il n'y a aucune étiquette dans cette tâche : le modèle a été entraîné **une fois**, sur 300 000
+discours du **train**, à reproduire **notre score de base** (étapes 1 à 6) à partir des seuls mots. Il retient ce qui,
+dans les mots, explique régulièrement notre score sur des centaines de milliers de discours (R² hors échantillon 0,77),
+et laisse de côté le bruit propre à chaque discours (un mot mal reconnu, une formule isolée). Les deux distillations
+lissent des bruits différents ; score = **30 %** base + **35 %** GloVe + **35 %** texte.
 
 *Gain mesuré : +0,01 (s24 → s26b), alors que s25 (plus de GloVe seul) n'avait rien gagné. Modèle figé dans
 `hk/assets/valence_distil_text.joblib`.*
 """)
 code("""
 from hk import valence_distil_text as T
-zt = T.text_distil(df)                                     # texte -> score distillé, standardisé
+stT = T.load()                                             # vectoriseur TF-IDF + ridge figés (appris sur le train)
+X = stT["vectorizer"].transform(df["clean_text"].fillna("").astype(str))   # discours -> vecteur TF-IDF
+zt = (stT["model"].predict(X) - stT["z_text"][0]) / stT["z_text"][1]       # ridge -> score distillé, standardisé
+assert np.allclose(zt, T.text_distil(df))
+terms, w = stT["vectorizer"].get_feature_names_out(), stT["model"].coef_
+print(f"{X.shape[1]:,} termes ; poids les plus positifs :", ", ".join(terms[np.argsort(w)[-12:][::-1]]))
+print("poids les plus négatifs :", ", ".join(terms[np.argsort(w)[:12]]))
 score = 0.3 * zb + 0.35 * zd + 0.35 * zt
 assert np.allclose(score, T.score(df, (0.3, 0.35, 0.35)))  # contrôle : = la recette officielle
 print(f"corrélations avec le score de base : GloVe {np.corrcoef(zb, zd)[0, 1]:.2f}, texte {np.corrcoef(zb, zt)[0, 1]:.2f}, "
@@ -245,10 +296,12 @@ discours moyenne beaucoup de passages neutres.
 """)
 code("""
 from hk import valence_length as L
-from hk.arousal_composite import _within_source
-stL = L.load()
+stL = L.load()                                             # moyenne / écart-type figés par parlement
+def z_parl(x, stats):                                      # standardisation dans chaque parlement
+    mu = np.array([stats.get(p, stats["_all"])[0] for p in src]); sd = np.array([stats.get(p, stats["_all"])[1] for p in src])
+    return (x - mu) / sd
 t = pd.DataFrame({"r": score, "L": df["log_n_words"].to_numpy(float), "source": src})
-score = _within_source(t, "r", stL["r"]) + L.LAM_FINAL * _within_source(t, "L", stL["L"])
+score = z_parl(t.r.to_numpy(), stL["r"]) + L.LAM_FINAL * z_parl(t.L.to_numpy(), stL["L"])
 assert np.allclose(score, L.score(df, L.LAM_FINAL))       # contrôle : = la recette officielle
 print(f"poids de la longueur : {L.LAM_FINAL} | corrélation score / longueur par parlement :",
       {p: round(float(np.corrcoef(score[src == p], t.L[src == p])[0, 1]), 2) for p in np.unique(src)})
@@ -294,6 +347,46 @@ out.to_csv(OUTPUT_FILE, index=False, float_format="%.4f")
 print(f"OK : {len(out):,} prédictions écrites dans {OUTPUT_FILE} en {time.time() - t_start:.1f} s "
       f"(identiques au pipeline officiel)")
 out.describe().loc[["mean", "std", "min", "max"]]
+""")
+
+md("""
+## Annexe A — Code source des fonctions importées
+Tout le code est dans le dépôt ; cette cellule affiche ici même le code des fonctions utilisées ci-dessus (calcul des
+mesures NRC, prétraitement, entraînement des deux modèles auxiliaires, statistiques de longueur).
+""")
+code("""
+import inspect
+from hk import nrc, preprocess, valence_distil, valence_distil_text, valence_length
+for f in (nrc.speech_scores, preprocess.add_own_nrc, valence_distil._train_frame, valence_distil.fit,
+          valence_distil_text.fit, valence_length.fit):
+    print(f"# ===== {f.__module__}.{f.__name__}  ({inspect.getsourcefile(f).split('Hickathon2026/')[-1]}) =====")
+    print(inspect.getsource(f))
+""")
+
+md("""
+## Annexe B — Réentraîner les modèles auxiliaires (vérification)
+Les modèles des étapes 7 et 8 sont figés dans `hk/assets/`. Mettre `RETRAIN = True` les réentraîne **de zéro** sur
+le train (≈ 5 à 10 min, données `data/parquet/x_train_final*.parquet`), avec la même graine, dans un dossier
+temporaire, puis compare leurs prédictions à celles des modèles figés : on vérifie ainsi qu'ils ont été produits par
+le code de l'annexe A, à partir du train et de notre score, et de rien d'autre.
+""")
+code("""
+RETRAIN = False
+if RETRAIN:
+    import tempfile, shutil
+    from hk import valence_distil as D, valence_distil_text as T
+    tmp = Path(tempfile.mkdtemp())
+    frozen = {"glove": D.load()["model"].predict(df[GLOVE].to_numpy(float)), "texte": T.text_distil(df)}
+    old = D.ASSET, T.ASSET
+    D.ASSET, T.ASSET = tmp / "g.joblib", tmp / "t.joblib"
+    try:
+        D.fit(); T.fit()
+        D.load.cache_clear(); T.load.cache_clear()
+        new = {"glove": D.load()["model"].predict(df[GLOVE].to_numpy(float)), "texte": T.text_distil(df)}
+        for k in frozen:
+            print(f"modèle {k} : corrélation réentraîné / figé = {np.corrcoef(frozen[k], new[k])[0, 1]:.4f}")
+    finally:
+        D.ASSET, T.ASSET = old; D.load.cache_clear(); T.load.cache_clear(); shutil.rmtree(tmp)
 """)
 
 nb["cells"] = cells
