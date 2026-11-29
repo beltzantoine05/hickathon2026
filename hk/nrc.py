@@ -181,6 +181,8 @@ def vader_frame(df: pd.DataFrame) -> pd.Series:
     return pd.Series(out, index=df.index)
 
 
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "download":
         download()

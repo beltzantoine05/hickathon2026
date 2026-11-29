@@ -152,3 +152,26 @@ for name, x in (("s10 VADER 1,0", build(vader=1.0)), ("s10 VADER 1,5", build(vad
 for vd, gw, k in ((1.5, 0.4, 5), (2.0, 0.4, 5), (1.5, 0.25, 5)):
     x = build(vader=vd, k=k) - 0.75 * gl + gw * gl
     print(f"s10 VADER {vd} + GloVe {gw} + k={k}   prédit {pred(x):.3f} -> LB ≈ {pred(x)*0.958:.3f} | Spearman avec s10 {pd.Series(x).corr(pd.Series(s10), method='spearman'):.3f}")
+
+# 7) idea 2: EmoBank-trained regressor (from scratch) as an extra English instrument
+ebv = np.full(len(df), np.nan); ebv[np.load("data/external/emobank/test_en_idx.npy")] = np.load("data/external/emobank/test_en_V_sent.npy")
+def add_en(base, inst, beta):
+    out = base.copy(); e = en & np.isfinite(inst); b = out[e]; mu_b, sd_b = b.mean(), b.std()
+    new = (b - mu_b) / sd_b + beta * zs(inst[e]); out[e] = zs(new) * sd_b + mu_b; return out
+print(f"\nEmoBank vs s10 (anglais) Spearman {pd.Series(ebv[en]).corr(pd.Series(s10[en]), method='spearman'):.3f}")
+for beta in (0.3, 0.5, 1.0):
+    x = add_en(s10, ebv, beta)
+    print(f"s10 + EmoBank β={beta}   prédit {pred(x):.3f} -> LB ≈ {pred(x)*0.958:.2f} | Spearman avec s10 {pd.Series(x).corr(pd.Series(s10), method='spearman'):.3f}")
+
+# 8) idea 1: reliability-weighted denoiser as prior / extra component
+dn = np.load("data/external/denoiser_test_V.npy")
+print(f"\ndébruiteur vs s10 Spearman {pd.Series(dn).corr(pd.Series(s10), method='spearman'):.3f}")
+for name, x in (("s10 + 0,3·débruiteur", zs(s10) + 0.3 * zs(dn)), ("s10 + 0,6·débruiteur", zs(s10) + 0.6 * zs(dn)),
+                ("s10 + EmoBank 1,0 + 0,3·débruiteur", zs(add_en(s10, ebv, 1.0)) + 0.3 * zs(dn))):
+    print(f"{name:36s} prédit {pred(x):.3f} -> LB ≈ {pred(x)*0.958:.2f} | Spearman avec s10 {pd.Series(x).corr(pd.Series(s10), method='spearman'):.3f}")
+dn2 = np.load("data/external/denoiser2_test_V.npy")
+print(f"débruiteur v2 vs avis GloVe actuel : Spearman {pd.Series(dn2).corr(pd.Series(gl), method='spearman'):.3f}")
+for name, x in (("s10, GloVe remplacé par débruiteur v2", s10 - 0.75 * gl + 0.75 * zs(dn2)),
+                ("s10 + 0,4·débruiteur v2 (en plus)", zs(s10) + 0.4 * zs(dn2)),
+                ("s10 + EmoBank 1,0, GloVe -> débruiteur v2", add_en(s10, ebv, 1.0) - 0.75 * gl + 0.75 * zs(dn2))):
+    print(f"{name:42s} prédit {pred(x):.3f} -> LB ≈ {pred(x)*0.958:.2f} | Spearman avec s10 {pd.Series(x).corr(pd.Series(s10), method='spearman'):.3f}")

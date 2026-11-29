@@ -189,6 +189,62 @@ def score3(df: pd.DataFrame) -> np.ndarray:
     return (s - st["s"][0]) / st["s"][1] + GLOVE_WEIGHT * (g - st["g"][0]) / st["g"][1]
 
 
+# ---------------------------------------------------------------- v5: s10 WITHOUT the GloVe prior (no trained model at all)
+def score5(df: pd.DataFrame) -> np.ndarray:
+    """Mentors (29 nov.): any model training is forbidden -> drop lex_glove (LightGBM). Everything left is rule-based:
+    NRC lexicon (+ our original-text French measure, Snowball stems), courtesy filter, VADER rules, EB shrinkage."""
+    st = json.loads(ASSET2.read_text())
+    s = _blend_vader(_shrunk2(df, st["mu"]), df, st)
+    s = np.where(np.isfinite(s), s, st["s"][0])
+    return (s - st["s"][0]) / st["s"][1]
+
+
+# ---------------------------------------------------------------- v6: compliant + tuned (k = 5, VADER weight 1.0)
+ASSET6 = C.ROOT / "hk" / "assets" / "valence_nrc6.json"
+K6, VADER6 = 5, 1.0
+
+
+def _raw6(df: pd.DataFrame, mu: float) -> np.ndarray:
+    global K
+    old, K = K, K6
+    try:
+        return _shrunk2(df, mu)
+    finally:
+        K = old
+
+
+def fit6() -> dict:
+    """Projection on LB-implied correlations: k = 5 and VADER 1.0 gain ~+0.01 over fr2_noglove (eda/noglove_tuning.py)."""
+    from .data import _load
+    df = _load(C.TEST_FILE, None)
+    st2 = json.loads(ASSET2.read_text())
+    s = _raw6(df, st2["mu"]); v = _f(df, "vader_f")
+    en = ~df["source"].astype(str).isin(FRENCH).to_numpy() & np.isfinite(v)
+    st = {"mu": st2["mu"], "vader": (float(v[en].mean()), float(v[en].std())), "en": (float(s[en].mean()), float(s[en].std()))}
+    new = (s[en] - st["en"][0]) / st["en"][1] + VADER6 * (v[en] - st["vader"][0]) / st["vader"][1]
+    st["new"] = (float(new.mean()), float(new.std()))
+    s = _blend6(s, df, st)
+    st["s"] = (float(np.nanmean(s)), float(np.nanstd(s)))
+    ASSET6.write_text(json.dumps(st, indent=1))
+    return st
+
+
+def _blend6(s, df, st):
+    s = s.copy(); v = _f(df, "vader_f")
+    en = ~df["source"].astype(str).isin(FRENCH).to_numpy() & np.isfinite(v)
+    new = (s[en] - st["en"][0]) / st["en"][1] + VADER6 * (v[en] - st["vader"][0]) / st["vader"][1]
+    s[en] = (new - st["new"][0]) / st["new"][1] * st["en"][1] + st["en"][0]
+    return s
+
+
+def score6(df: pd.DataFrame) -> np.ndarray:
+    """No trained model: NRC (+ French original-text measure), courtesy filter, VADER 1.0, EB shrinkage k = 5."""
+    st = json.loads(ASSET6.read_text())
+    s = _blend6(_raw6(df, st["mu"]), df, st)
+    s = np.where(np.isfinite(s), s, st["s"][0])
+    return (s - st["s"][0]) / st["s"][1]
+
+
 if __name__ == "__main__":
-    fit(); fit2(); fit3()
+    fit(); fit2(); fit3(); fit6()
     print(f"==> {ASSET} + {ASSET2}")

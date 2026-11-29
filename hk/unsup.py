@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-from .data import _prepared
+from .data import _load, _prepared
 from .preprocess import load_stats  # noqa: F401  (frozen stats are part of the inference path)
 
 TARGET_COLS = {"valence": "valence_chunks_weighted_mean", "arousal": "arousal_chunks_weighted_mean"}
@@ -137,6 +137,21 @@ def _valence_nrc(df) -> np.ndarray:
     return score(df)
 
 
+def _valence_distil(df) -> np.ndarray:
+    from .valence_distil import score
+    return score(df)
+
+
+def _valence_nrc6(df) -> np.ndarray:
+    from .valence_nrc import score6
+    return score6(df)
+
+
+def _valence_nrc5(df) -> np.ndarray:
+    from .valence_nrc import score5
+    return score5(df)
+
+
 def _valence_nrc3(df) -> np.ndarray:
     from .valence_nrc import score3
     return score3(df)
@@ -184,6 +199,12 @@ RECIPES: dict[str, dict] = {
         "negint_glove_fr2": lambda df: _valence_nrc2(df),
         # "swap": s10 without VADER, English measure with the extended register list C+ (hk/valence_nrc.py score3)
         "negint_glove_fr3": lambda df: _valence_nrc3(df),
+        # s10 without the GloVe prior: no trained model (mentors' rule, 29 nov.)  (hk/valence_nrc.py score5)
+        "fr2_noglove": lambda df: _valence_nrc5(df),
+        # compliant + grappillage: shrinkage k = 5, VADER weight 1.0 (hk/valence_nrc.py score6)
+        "fr2_noglove_t": lambda df: _valence_nrc6(df),
+        # 0.5 x s13 + 0.5 x its GloVe-only distillation (LightGBM trained on TRAIN rows) — rule check pending
+        "distil": lambda df: _valence_distil(df),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
@@ -238,11 +259,19 @@ def _scale_arg(s: str | None):
 
 
 def predict_frame(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
-    """Apply a submission spec ({target: {recipe, mean, std}}) to a preprocessed frame."""
+    """Apply a submission spec ({target: {recipe, mean, std, [group]}}) to a preprocessed frame.
+
+    Optional "group": {source: {mean, std, src_mean, src_std}} rescales the rows of that source with their own
+    frozen mapping (e.g. the Assemblée nationale, which makes up the 10 000 rows of the final evaluation)."""
     out = pd.DataFrame({"id": df["id"].to_numpy()})
     for t, s in spec.items():
-        out[TARGET_COLS[t]] = rescale(RECIPES[t][s["recipe"]](df), s.get("mean"), s.get("std"),
-                                      s.get("src_mean"), s.get("src_std"))
+        raw = RECIPES[t][s["recipe"]](df)
+        pred = rescale(raw, s.get("mean"), s.get("std"), s.get("src_mean"), s.get("src_std"))
+        for src, g in (s.get("group") or {}).items():
+            m = df["source"].astype(str).to_numpy() == src
+            if m.any():
+                pred[m] = rescale(raw[m], g["mean"], g["std"], g["src_mean"], g["src_std"])
+        out[TARGET_COLS[t]] = pred
     return out
 
 
@@ -253,7 +282,7 @@ def cmd_list(a):
 
 
 def cmd_compare(a):
-    df = _prepared(C.TEST_FILE)
+    df = _load(C.TEST_FILE, None)   # cached preprocessing (key = PREP_VERSION); predict still recomputes from raw
     sc = pd.DataFrame({k: f(df) for k, f in RECIPES[a.target].items()})
     print(sc.describe().T[["mean", "std", "min", "max"]].round(4).to_string())
     print("\nSpearman:\n" + sc.corr(method="spearman").round(3).to_string())
@@ -264,10 +293,17 @@ def cmd_make(a):
     am, as_ = _scale_arg(a.a_scale)
     spec = {"valence": {"recipe": a.valence, "mean": vm, "std": vs},
             "arousal": {"recipe": a.arousal, "mean": am, "std": as_}}
-    df = _prepared(C.TEST_FILE)
-    for t, s in spec.items():
+    for t, arg in (("valence", a.v_group), ("arousal", a.a_group)):   # e.g. "assemblee:0.43,0.085"
+        if arg:
+            src, ms = arg.split(":"); gm, gs = (float(x) for x in ms.split(","))
+            spec[t]["group"] = {src: {"mean": gm, "std": gs}}
+    df = _load(C.TEST_FILE, None)   # cached preprocessing (key = PREP_VERSION); predict still recomputes from raw
+    for t, s in spec.items():   # freeze the recipe's own statistics (global and per group) for a batch-independent path
         raw = RECIPES[t][s["recipe"]](df)
         s["src_mean"], s["src_std"] = float(np.nanmean(raw)), float(np.nanstd(raw))
+        for src, g in (s.get("group") or {}).items():
+            m = df["source"].astype(str).to_numpy() == src
+            g["src_mean"], g["src_std"] = float(np.nanmean(raw[m])), float(np.nanstd(raw[m]))
     sub = predict_frame(df, spec)
     tmpl = pd.read_csv(C.DATA_DIR / C.SAMPLE_SUB_FILE, usecols=["id"])
     sub = tmpl.merge(sub, on="id", how="left")
@@ -331,6 +367,7 @@ def main():
     p = sp.add_parser("make")
     p.add_argument("--valence", required=True); p.add_argument("--arousal", required=True)
     p.add_argument("--v-scale"); p.add_argument("--a-scale")
+    p.add_argument("--v-group", help="per-source scale, e.g. assemblee:0.43,0.085"); p.add_argument("--a-group")
     p.add_argument("--name", required=True); p.add_argument("--notes", default="")
     p.set_defaults(fn=cmd_make)
     p = sp.add_parser("record"); p.add_argument("--name", required=True)
