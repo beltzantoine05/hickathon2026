@@ -14,3 +14,4 @@ __pycache__/
 !hk/assets/arousal_distil.joblib
 !hk/assets/valence_distil.joblib
 predictions_valence.csv
+!hk/assets/arousal_text.joblib

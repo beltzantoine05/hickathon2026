@@ -14,6 +14,7 @@ Rebuild the statistics with: ``python -m hk.preprocess``.
 from __future__ import annotations
 
 import re
+import sys
 from functools import lru_cache
 
 import joblib
@@ -27,7 +28,7 @@ STATS_PATH = C.ROOT / "hk" / "assets" / "text_stats.joblib"
 # Duplicate counts (1M entries, analysis only: dup_count is excluded from the features) stay out of git.
 DUP_PATH = C.ART_DIR / "preprocess" / "dup_counts.joblib"
 STATS_VERSION = 1
-PREP_VERSION = "4n"   # 3n: + hot_share (arousal) next to own_V_* / vader_f   # bump when prepare_frame adds columns (invalidates artifacts/cache)
+PREP_VERSION = "5n"   # 5n: + text_distil (arousal s30); 3n: + hot_share (arousal) next to own_V_* / vader_f   # bump when prepare_frame adds columns (invalidates artifacts/cache)
 GLOVE = [f"glove_mean_{i:02d}" for i in range(50)]
 SOURCES = ["assemblee", "senat", "uk_commons", "us_congress"]
 FRENCH = {"assemblee", "senat"}
@@ -182,6 +183,17 @@ def attach_text(df: pd.DataFrame, file_name: str) -> pd.DataFrame:
     return df
 
 
+def _text_distil(text: pd.Series, source: pd.Series | None) -> np.ndarray:
+    """Arousal text distillation (hk/arousal_text.py); NaN + warning if unavailable, so other recipes never break."""
+    from .arousal_text import ASSET, predict_text
+    try:
+        return predict_text(text, source).astype("float32")
+    except Exception as e:  # missing asset, version mismatch...
+        print(f"WARNING: text_distil unavailable ({type(e).__name__}: {e}); arousal delex_distil3 falls back to s16",
+              file=sys.stderr)
+        return np.full(len(text), np.nan, dtype="float32")
+
+
 def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Row-wise preprocessing of a raw frame; drops ``clean_text`` once text features are extracted."""
     df = df.copy()
@@ -207,6 +219,7 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
         df["is_procedural"] = (text.str.lower().str.contains(PROCEDURAL_RE) & (n_words <= PROCEDURAL_MAX_WORDS)).astype("int8")
         from .hot_emotions import hot_share   # NRC EmoLex hot emotions; NaN if the (non-redistributable) lexicon is absent
         df["hot_share"] = hot_share(text, df["source"] if "source" in df.columns else None).astype("float32")
+        df["text_distil"] = _text_distil(text, df["source"] if "source" in df.columns else None)
         df = add_own_nrc(df)
         df = df.drop(columns="clean_text")
     # --- GloVe: all-zero vector = missing measurement, not a neutral speech
