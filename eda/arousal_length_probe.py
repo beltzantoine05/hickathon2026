@@ -20,7 +20,7 @@ x = d[COL].to_numpy()
 if sys.argv[1] == "make":
     out = sub.copy()
     out[COL] = np.where(long, gm + K * (x - gm), x)
-    out.to_csv(ROOT / "artifacts/submissions/s29_arousal_probe_longstretch.csv", index=False)
+    out.to_csv(ROOT / "artifacts/submissions/s29_arousal_probe_longstretch.csv", index=False, float_format="%.3f")   # same format as hk.unsup make
     print(f"long rows {long.mean():.1%} | sd before {x.std():.4f} after {out[COL].std():.4f} | mean {out[COL].mean():.4f}")
 else:
     c0, cp = map(float, sys.argv[2:4])
