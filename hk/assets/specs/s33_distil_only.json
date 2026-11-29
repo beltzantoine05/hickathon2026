@@ -1,0 +1,42 @@
+{
+ "valence": {
+  "recipe": "distil_meaning_only",
+  "mean": 0.47,
+  "std": 0.075,
+  "group": {
+   "assemblee": {
+    "mean": 0.4889,
+    "std": 0.0864,
+    "src_mean": -0.04379838747359,
+    "src_std": 1.0650711813806544
+   },
+   "senat": {
+    "mean": 0.4982,
+    "std": 0.0837,
+    "src_mean": -0.05973326395652835,
+    "src_std": 1.0954024184219375
+   },
+   "uk_commons": {
+    "mean": 0.4724,
+    "std": 0.0694,
+    "src_mean": 0.05544592923007019,
+    "src_std": 0.7125062175735607
+   },
+   "us_congress": {
+    "mean": 0.4764,
+    "std": 0.0697,
+    "src_mean": 0.04808573782212238,
+    "src_std": 0.8430371322103093
+   }
+  },
+  "src_mean": 3.905518549851032e-09,
+  "src_std": 0.943866071918687
+ },
+ "arousal": {
+  "recipe": "composite",
+  "mean": null,
+  "std": null,
+  "src_mean": -0.0007956943763579471,
+  "src_std": 0.5849788207497644
+ }
+}

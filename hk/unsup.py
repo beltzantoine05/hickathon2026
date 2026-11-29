@@ -237,6 +237,7 @@ RECIPES: dict[str, dict] = {
         "distil_glove_text": lambda df: _valence_distil_text(df),
         # strong two-source distillation: 0.3 base + 0.35 GloVe + 0.35 text
         "distil_glove_text_heavy": lambda df: _valence_distil_text(df, (0.3, 0.35, 0.35)),
+        "distil_meaning_only": lambda df: _valence_distil_text(df, (0.0, 0.5, 0.5)),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
