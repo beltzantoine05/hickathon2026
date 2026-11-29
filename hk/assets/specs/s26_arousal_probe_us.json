@@ -1,0 +1,24 @@
+{
+ "valence": {
+  "recipe": "eb_mom",
+  "mean": null,
+  "std": null,
+  "src_mean": 0.5631327786477375,
+  "src_std": 0.023658039470361356
+ },
+ "arousal": {
+  "recipe": "delex_distil",
+  "mean": 0.5,
+  "std": 0.075,
+  "group": {
+   "us_congress": {
+    "mean": 0.6069,
+    "std": 0.0739,
+    "src_mean": 0.08918592541049594,
+    "src_std": 0.9554018977142024
+   }
+  },
+  "src_mean": -1.95164254749939e-17,
+  "src_std": 0.9701968253085808
+ }
+}
