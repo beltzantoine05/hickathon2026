@@ -212,6 +212,7 @@ RECIPES: dict[str, dict] = {
         "distil": lambda df: _valence_distil(df),
         # 0.7 x s13 + 0.3 x GloVe distillation (modèle auxiliaire autorisé par le modérateur, sans la cible)
         "distil30": lambda df: _valence_distil(df, 0.3),
+        "distil50": lambda df: _valence_distil(df, 0.5),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
