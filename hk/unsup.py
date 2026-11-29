@@ -152,6 +152,11 @@ def _arousal_short(df) -> np.ndarray:
     return score(df)
 
 
+def _arousal_s38(df) -> np.ndarray:
+    from .arousal_s38 import score
+    return score(df)
+
+
 def _arousal_dom(df) -> np.ndarray:
     from .arousal_dom import score
     return score(df)
@@ -278,6 +283,7 @@ RECIPES: dict[str, dict] = {
         "distil_meaning": lambda df: _arousal_meaning(df),
         "distil3_gen2": lambda df: _arousal_gen2(df),
         "distil3_short": lambda df: _arousal_short(df),
+        "s38": lambda df: _arousal_s38(df),
         # composite_delex + 0.5 z(|best valence - chamber mean|, within chamber), hk/arousal_vint.py
         "delex_vint": lambda df: _arousal_vint(df),
     },
