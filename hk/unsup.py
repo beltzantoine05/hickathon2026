@@ -152,6 +152,11 @@ def _valence_nrc(df) -> np.ndarray:
     return score(df)
 
 
+def _valence_distil_text(df, weights: tuple = (0.6, 0.2, 0.2)) -> np.ndarray:
+    from .valence_distil_text import score
+    return score(df, weights)
+
+
 def _valence_distil(df, weight: float = 0.5) -> np.ndarray:
     from .valence_distil import score
     return score(df, weight)
@@ -223,6 +228,10 @@ RECIPES: dict[str, dict] = {
         # 0.7 x s13 + 0.3 x GloVe distillation (modèle auxiliaire autorisé par le modérateur, sans la cible)
         "distil30": lambda df: _valence_distil(df, 0.3),
         "distil50": lambda df: _valence_distil(df, 0.5),
+        # 0.6 base + 0.2 GloVe distillation + 0.2 TEXT distillation (TF-IDF + ridge trained on the train) — hk/valence_distil_text.py
+        "distil_glove_text": lambda df: _valence_distil_text(df),
+        # strong two-source distillation: 0.3 base + 0.35 GloVe + 0.35 text
+        "distil_glove_text_heavy": lambda df: _valence_distil_text(df, (0.3, 0.35, 0.35)),
         "eb30_src": eb("V", 30, per_source=True),
         "negation": valence_negation,
         "qmid": quantile_mid("V"),
@@ -376,7 +385,12 @@ def cmd_predict(a):
     else:
         log = pd.read_csv(LOG)
         spec = json.loads(log.loc[log.name == a.name, "spec"].iloc[0])
-    sub = predict_frame(_prepared(a.file), spec)
+    df = _prepared(a.file)
+    if "clean_text" not in df:   # preprocessing drops the text; text-based recipes need it back (any input file)
+        from .data import _read
+        raw = _read(a.file, usecols=["id", "clean_text"])
+        df["clean_text"] = raw.set_index("id")["clean_text"].reindex(df["id"]).to_numpy()
+    sub = predict_frame(df, spec)
     sub.to_csv(a.out, index=False, float_format="%.4f")
     print(f"==> {a.out} ({len(sub)} rows)")
 
