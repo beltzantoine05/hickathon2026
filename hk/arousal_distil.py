@@ -1,6 +1,6 @@
 """Arousal recipe "delex_distil": half our arousal reference (composite_delex, s13), half its "meaning-only" version.
 
-Hypothesis (ml-strategist round 9, eda/arousal_glove_nonlex.py): the target is likely a pretrained model reading
+Hypothesis: the target is likely a pretrained model reading
 the text's meaning chunk by chunk. A LightGBM that sees only the 50 GloVe means (D family, English translation)
 and is trained to reproduce z(delex) keeps the part of our score explained by meaning and smooths away
 form-driven noise (a lone "!" in a 3-word speech). Mixing it 50/50 with delex gives meaning more weight.

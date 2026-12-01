@@ -1,6 +1,6 @@
 """Arousal recipe "composite_delex": the composite with its lexicon part partly removed.
 
-Evidence (implied correlations, eda/arousal_implied_corr.py, ml-strategist): at a known scale, the 5 arousal
+Evidence (leaderboard-implied correlations): at a known scale, the 5 arousal
 uploads imply corr(target) ~0.20 for raw lexicon arousal (s01), ~0.25 for the shrunk lexicon (s03, = the `lex`
 component of composite) against ~0.60 for `composite` (s05). Removing the lexicon direction shared with the
 composite is predicted at CCC ~0.436 vs 0.40 (gain > 0 in 99% of simulations at +-0.02 LB error).

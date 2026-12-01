@@ -1,7 +1,7 @@
-"""Our own NRC VAD valence score, recomputed on the raw speech text (mentors allowed the downloaded lexicon).
+"""Our own NRC VAD valence score, recomputed on the raw speech text (the original lexicon was allowed by the organisers).
 
 The provided nrc_* features were computed by the organizers with NRC VAD v2.1 + multi-word expressions on an
-English translation (we reproduce nrc_V_mean at r = 0.984 on UK/US speeches, eda/nrc_lexicon_check.py).
+English translation (we reproduce nrc_V_mean at r = 0.984 on UK/US speeches, experiments/nrc_lexicon_check.py).
 Recomputing it ourselves lets us change what the organizers' version gets wrong:
   * French speeches: a second measurement on the ORIGINAL text with a French v2 lexicon (French translation
     of each English word from the v1 package -> v2 score of the English word), combined with theirs;
@@ -45,13 +45,6 @@ PROCEDURE = {"amendment", "amendments", "bill", "clause", "order", "motion", "co
              "favorable", "défavorable", "sagesse", "adopté", "adoptée", "défendu"}
 MAX_SCOPE = 8
 # "C+" : extended register list (thanks / praise formulas, UK & US titles, floor procedure) — words only, no scores
-COURTESY_PLUS = {"thank", "thanks", "thanked", "thanking", "commend", "commended", "congratulate", "congratulations",
-                 "grateful", "gratitude", "pleased", "pleasure", "welcome", "welcomed", "kind", "kindly", "appreciate",
-                 "noble", "lord", "lords", "baroness", "baron", "minister", "secretary", "senator", "senators",
-                 "representative", "congressman", "congresswoman", "gentlewoman", "chairwoman", "ranking", "majesty",
-                 "vote", "votes", "voted", "voting", "resolution", "pursuant", "floor", "debate", "proceed", "proceedings",
-                 "rule", "rules", "minutes", "seconds", "amend", "amended", "question", "questions", "point",
-                 "remercie", "remercier", "remerciements", "félicite", "féliciter", "bienvenue", "plaisir", "vote", "votes"}
 
 
 def download() -> None:

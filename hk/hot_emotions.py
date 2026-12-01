@@ -2,7 +2,7 @@
 
 Why: arousal implied correlations show lexicon VAD arousal hurts (rho ~0.2) while rhetoric / intensity carry
 the signal; anger, fear and surprise are high-activation emotions, a different information from the VAD
-arousal axis (Spearman 0.16 with nrc_A_mean, 0.31 with the composite; eda/arousal_hot_emotions.py).
+arousal axis (Spearman 0.16 with nrc_A_mean, 0.31 with the composite).
 Scored on the native text with NRC's translations: English for UK/US, French for the French chambers,
 Italian otherwise (x_Italia has no source column).
 

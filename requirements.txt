@@ -1,11 +1,14 @@
+# Pipeline (hk/)
 pandas>=2.1
 numpy
+scipy
 scikit-learn>=1.4
 lightgbm>=4.3
-xgboost>=2.0
-catboost>=1.2
-optuna>=3.5
 pyarrow
 joblib
-matplotlib
 nltk
+# Notebooks and figures
+matplotlib
+seaborn
+nbformat
+jupyter

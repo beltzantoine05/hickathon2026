@@ -1,7 +1,7 @@
 """Arousal recipe "composite": five distinct, label-free arousal signals averaged with unit weights.
 
 Why: the 3 leaderboard scores imply that lexicon-arousal recipes correlate only ~0.2 with the target
-(another evaluator, STATE 28/11 18h). The signals below cover different mechanisms and are weakly
+(leaderboard-implied correlations). The signals below cover different mechanisms and are weakly
 correlated with each other (|r| <= 0.3 except lexicon/semantics 0.55), so their average is more robust
 than any single one. Unit weights on z-scores ("improper linear model", Dawes 1979): without labels,
 any tuned weight would be arbitrary.

@@ -1,6 +1,6 @@
 """Valence recipe "distil": half our valence reference (fr2_noglove_t = s13), half its "meaning-only" version.
 
-Idea (Axelle's arousal distillation, +0.03 there): a LightGBM that sees ONLY the 50 GloVe means (overall meaning
+Idea (first used for arousal, +0.03 there): a LightGBM that sees ONLY the 50 GloVe means (overall meaning
 of the English translation) and is trained to reproduce z(fr2_noglove_t) keeps the part of our score explained by
 meaning and smooths word-level noise. No target is used: the model learns our own label-free score.
 
@@ -9,7 +9,7 @@ applied to the test, so it cannot memorize the test rows it smooths (in-sample p
 The same frozen model serves the submission and the live assessment.
 
   score = 0.5 * z(base) + 0.5 * z(LightGBM_GloVe(50) -> z(base))
-⚠ Rule check pending (mentors: is training our own model from scratch on the provided features allowed?).
+Auxiliary models trained on the provided features without the target were confirmed as allowed by the organisers.
 Refit with ``python -m hk.valence_distil`` (frozen in hk/assets/valence_distil.joblib).
 """
 from __future__ import annotations
@@ -56,7 +56,7 @@ def fit() -> dict:
     te = _load(C.TEST_FILE, None)
     pt = model.predict(te[GLOVE].to_numpy(dtype="float64"))
     bt = (_base(te) - st["z_base"][0]) / st["z_base"][1]
-    print(f"part du score de test expliquée par le sens (R² hors échantillon) : {np.corrcoef(pt, bt)[0, 1] ** 2:.3f}")
+    print(f"share of the test base score explained by GloVe meaning (out-of-sample R²): {np.corrcoef(pt, bt)[0, 1] ** 2:.3f}")
     st["z_distil"] = (float(pt.mean()), float(pt.std()))
     st["model"] = model
     joblib.dump(st, ASSET, compress=3)

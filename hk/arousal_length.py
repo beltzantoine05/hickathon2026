@@ -1,6 +1,6 @@
 """Arousal recipe "distil3_short": s30 (hk/arousal_distil3.py) + a speech-length term — short speeches are more aroused.
 
-Evidence (probe s35, eda/arousal_component_probes.py): s30 is ~uncorrelated with length inside each chamber (+0.02);
+Evidence (probe s35, experiments/arousal_component_probes.py): s30 is ~uncorrelated with length inside each chamber (+0.02);
 adding +1.0 sd of within-chamber z(log_n_words) dropped the LB from 0.53 to 0.20, i.e. the target is clearly higher
 for SHORT speeches. Exact CCC algebra over the LB rounding and the calibration posterior gives an optimal weight of
 -0.45 (p10-p90: -0.53 to -0.39) and an expected CCC of ~0.585 [0.572; 0.599]. Plausible mechanism: the target is a

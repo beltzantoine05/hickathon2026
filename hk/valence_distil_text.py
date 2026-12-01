@@ -40,7 +40,7 @@ def fit() -> dict:
     tt = pd.read_parquet(C.DATA_DIR / "parquet" / "x_test_final_text.parquet").set_index("id")["clean_text"]
     pt = model.predict(tv.transform(tt.reindex(te["id"]).fillna("").astype(str).to_numpy()))
     bt = _base(te)
-    print(f"part du score de test expliquée par le texte (R² hors échantillon) : {np.corrcoef(pt, bt)[0, 1] ** 2:.3f}")
+    print(f"share of the test base score explained by the text (out-of-sample R²): {np.corrcoef(pt, bt)[0, 1] ** 2:.3f}")
     st = {"vectorizer": tv, "model": model, "z_text": (float(pt.mean()), float(pt.std()))}
     joblib.dump(st, ASSET, compress=3)
     load.cache_clear()

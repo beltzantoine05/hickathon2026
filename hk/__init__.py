@@ -1,1 +1,1 @@
-"""hk — reusable tabular ML pipeline for the Hi!ckathon (CV, tuning, blending, submissions)."""
+"""hk: label-free valence and arousal prediction for parliamentary speeches (Hi!ckathon 2026, team 54)."""

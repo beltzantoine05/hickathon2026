@@ -1,4 +1,4 @@
-"""Recipes V2 / A2 "lexicon consensus shrunk towards a GloVe prior" (from eda/arousal_signals.py).
+"""Recipes V2 / A2 "lexicon consensus shrunk towards a GloVe prior" (used by the arousal composite).
 
 For each speech and each axis (V = valence, A = arousal):
   1. g      = LightGBM(GloVe 50D) -> predicted lexicon mean nrc_{axis}_mean  ("what the overall meaning suggests")

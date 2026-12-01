@@ -28,7 +28,7 @@ STATS_PATH = C.ROOT / "hk" / "assets" / "text_stats.joblib"
 # Duplicate counts (1M entries, analysis only: dup_count is excluded from the features) stay out of git.
 DUP_PATH = C.ART_DIR / "preprocess" / "dup_counts.joblib"
 STATS_VERSION = 1
-PREP_VERSION = "6n"   # 6n: + text_distil2 (arousal s32); 5n: + text_distil (arousal s30); 3n: + hot_share (arousal) next to own_V_* / vader_f   # bump when prepare_frame adds columns (invalidates artifacts/cache)
+PREP_VERSION = "7"   # bump when prepare_frame changes its columns (invalidates artifacts/cache)
 GLOVE = [f"glove_mean_{i:02d}" for i in range(50)]
 SOURCES = ["assemblee", "senat", "uk_commons", "us_congress"]
 FRENCH = {"assemblee", "senat"}
@@ -37,7 +37,7 @@ A_SOURCE_Z = ["exclamation_density", "question_density", "uppercase_word_fractio
               "quotation_density", "log_n_words", "negation_word_fraction", "comma_density"]
 # Recurrent procedural formulas (FR + EN), matched on lower-cased text.
 PROCEDURAL_RE = re.compile(
-    r"avis (du gouvernement|de la commission)|la parole est [àa]|\b(d[ée])?favorable\b|il est d[ée]fendu"
+    r"avis (?:du gouvernement|de la commission)|la parole est [àa]|\b(?:d[ée])?favorable\b|il est d[ée]fendu"
     r"|amendement|give way|absence of a quorum|i yield|unanimous consent|the question is|point of order"
     r"|the clerk will|i reserve the balance|without objection|order, order"
 )
@@ -143,9 +143,11 @@ def load_dup_counts():
 
 # ---------------------------------------------------------------- applied at load time
 def add_own_nrc(df: pd.DataFrame) -> pd.DataFrame:
-    """Our own NRC v2 valence on the raw text (hk/nrc.py), two variants:
-    _p = plain (organizers' word list, clause-level negation), _f = courtesy/procedure words filtered out.
-    Skipped (NaN) if the lexicon files are not downloaded."""
+    """Our own NRC v2.1 valence measures on the raw text (hk/nrc.py), used by the valence base score:
+    own_V_f / own_n_f = English measure with courtesy and procedure words filtered out;
+    own_V_s / own_n_s = French measure on the original text, words matched by Snowball stem;
+    vader_f = VADER compound (NLTK) on English speeches.
+    Skipped (NaN, with a warning) if the lexicon files are not downloaded."""
     from . import nrc
     try:
         nrc.lexicons()
@@ -153,21 +155,16 @@ def add_own_nrc(df: pd.DataFrame) -> pd.DataFrame:
         import sys   # silent fallback would change the valence recipes (corr ~0.94 with the real ones): make it visible
         print("WARNING hk.preprocess: NRC VAD lexicons missing (data/external) -> own_V_* / vader_f = NaN, "
               "valence recipes using them degrade. Run: python -m hk.nrc download", file=sys.stderr)
-        for c in ("own_V_p", "own_n_p", "own_V_f", "own_n_f", "own_V_s", "own_n_s", "vader_f", "own_V_c", "own_n_c"):
+        for c in ("own_V_f", "own_n_f", "own_V_s", "own_n_s", "vader_f"):
             df[c] = np.nan
         return df
-    p = nrc.score_frame(df, skip_courtesy=False)
     f = nrc.score_frame(df, skip_courtesy=True)
-    df["own_V_p"], df["own_n_p"] = p["own_V"].astype("float32"), p["own_n"].astype("float32")
     df["own_V_f"], df["own_n_f"] = f["own_V"].astype("float32"), f["own_n"].astype("float32")
     # French original text, lexicon matched by Snowball stem (NLTK): ~2x coverage
     st = nrc.score_frame(df, skip_courtesy=False, fr_stem=True)
     df["own_V_s"], df["own_n_s"] = st["own_V"].astype("float32"), st["own_n"].astype("float32")
     # VADER (NLTK, rule-based) compound on English speeches, courtesy/procedure words removed from its lexicon
     df["vader_f"] = nrc.vader_frame(df).astype("float32")
-    # English measure with the extended register list C+ (thanks/praise formulas, titles, floor procedure)
-    cp = nrc.score_frame(df, skip_courtesy=True, extra_skip=frozenset(nrc.COURTESY_PLUS))
-    df["own_V_c"], df["own_n_c"] = cp["own_V"].astype("float32"), cp["own_n"].astype("float32")
     return df
 
 
@@ -183,19 +180,13 @@ def attach_text(df: pd.DataFrame, file_name: str) -> pd.DataFrame:
     return df
 
 
-def _text_distil(text: pd.Series, source: pd.Series | None, gen: int = 1) -> np.ndarray:
-    """Arousal text distillation (gen 1: hk/arousal_text.py, gen 2: hk/arousal_text2.py); NaN + warning if
-    unavailable, so other recipes never break. Gen 2 is optional: silently NaN when its asset is absent."""
+def _text_distil(text: pd.Series, source: pd.Series | None) -> np.ndarray:
+    """Arousal text distillation (hk/arousal_text.py); NaN + warning if unavailable, so other recipes never break."""
     from .arousal_text import predict_text
     try:
-        if gen == 2:
-            from . import arousal_text2 as t2
-            if not t2.ASSET.exists():
-                return np.full(len(text), np.nan, dtype="float32")
-            return predict_text(text, source, t2.load()).astype("float32")
         return predict_text(text, source).astype("float32")
     except Exception as e:  # missing asset, version mismatch...
-        print(f"WARNING: text_distil unavailable ({type(e).__name__}: {e}); arousal delex_distil3 falls back to s16",
+        print(f"WARNING: text_distil unavailable ({type(e).__name__}: {e}); the arousal text view is set to 0",
               file=sys.stderr)
         return np.full(len(text), np.nan, dtype="float32")
 
@@ -226,7 +217,6 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
         from .hot_emotions import hot_share   # NRC EmoLex hot emotions; NaN if the (non-redistributable) lexicon is absent
         df["hot_share"] = hot_share(text, df["source"] if "source" in df.columns else None).astype("float32")
         df["text_distil"] = _text_distil(text, df["source"] if "source" in df.columns else None)
-        df["text_distil2"] = _text_distil(text, df["source"] if "source" in df.columns else None, gen=2)
         df = add_own_nrc(df)
         df = df.drop(columns="clean_text")
     # --- GloVe: all-zero vector = missing measurement, not a neutral speech
@@ -234,7 +224,7 @@ def prepare_frame(df: pd.DataFrame) -> pd.DataFrame:
     missing = np.abs(g).sum(axis=1) == 0
     df["glove_missing"] = missing.astype("int8")
     df.loc[missing, GLOVE] = np.nan
-    return df
+    return df.copy()   # de-fragment the frame built column by column
 
 
 if __name__ == "__main__":

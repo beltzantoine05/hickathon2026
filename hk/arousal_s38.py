@@ -1,6 +1,6 @@
 """Arousal recipe "s38": s36 + debate heat of the sitting + a bonus for very short speeches (LB 0.60).
 
-Built by eda/arousal_gamble.py (last upload). In prediction units, per speech:
+Built by experiments/arousal_gamble.py (last upload). In prediction units, per speech:
   p38 = p36 + 0.3 * g_sit + 0.2 * u_perp
   p36    = s36 prediction (spec s36_arousal_short)            p30 = s30 prediction (spec s30_arousal_distil3)
   g_sit  = mean of p30 over the speech's sitting (source x date) - chamber mean of p30      (sitting probe s33)
@@ -51,7 +51,7 @@ def _parts(df: pd.DataFrame, st: dict) -> tuple[np.ndarray, np.ndarray, np.ndarr
 
 
 def fit() -> dict:
-    """Freeze all statistics on the test features (no target), exactly as eda/arousal_gamble.py computed them."""
+    """Freeze all statistics on the test features (no target), exactly as experiments/arousal_gamble.py computed them."""
     from .data import _prepared
     df = _prepared(C.TEST_FILE)
     p30, p36 = _preds(df)

@@ -31,12 +31,5 @@
   },
   "src_mean": 1.4637319106245426e-17,
   "src_std": 1.0255088445070493
- },
- "arousal": {
-  "recipe": "composite",
-  "mean": null,
-  "std": null,
-  "src_mean": -0.0007956943763579471,
-  "src_std": 0.5849788207497644
  }
 }

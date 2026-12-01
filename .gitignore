@@ -1,20 +1,26 @@
+# Competition data and generated files are never committed (see data/README.md)
 data/*
-!data/.gitkeep
+!data/README.md
 artifacts/
-logs/*
-!logs/.gitkeep
+logs/
 scratch/
-__pycache__/
-*.joblib
-.env
+predictions_*.csv
 
-# frozen target-free statistics needed by the live assessment
+# Python / environments / editors
+__pycache__/
+*.pyc
+.venv/
+.env
+.idea/
+.vscode/
+.DS_Store
+.ipynb_checkpoints/
+
+# Model files are ignored, except the frozen target-free assets needed for inference
+*.joblib
 !hk/assets/text_stats.joblib
 !hk/assets/lex_glove.joblib
 !hk/assets/arousal_distil.joblib
-!hk/assets/valence_distil.joblib
-predictions_valence.csv
 !hk/assets/arousal_text.joblib
+!hk/assets/valence_distil.joblib
 !hk/assets/valence_distil_text.joblib
-!hk/assets/arousal_text2.joblib
-predictions_arousal.csv
