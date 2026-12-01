@@ -1,3 +1,16 @@
+# Hi!ckathon 2026 — Team 54 (AI & Democracy)
+
+**Website: https://beltzantoine05.github.io/hickathon2026/** (source in `docs/`: HTML, CSS, vanilla JS)
+
+Sofian BOUTAYEB · Tsiory RAKOTOHARILALAO · Axelle BENFREDJ · Antoine BELTZ · Teodor André MISUN
+
+Predicting the valence (CCC 0.64) and arousal (CCC 0.60) of parliamentary speeches without labels, and comparing
+five parliaments. Assessment notebooks: `valence_pipeline.ipynb`, `arousal_pipeline.ipynb`. Comparative notebooks:
+`03_comparing_parliaments.ipynb` to `06_plot_valence_arousal_romance_vs_anglosaxon.ipynb`. White paper:
+`white_paper_parliamentary_rhetoric_en-v11.pdf`.
+
+---
+
 # Kit Hi!ckathon 2026 — Claude Code
 
 Un agent principal, 9 sous-agents spécialisés, 9 commandes calées sur le déroulé du week-end, et un pipeline ML tabulaire testé (`hk/`) pour ne perdre aucune minute vendredi soir.

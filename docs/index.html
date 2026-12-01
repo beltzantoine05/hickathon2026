@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parliamentary Emotion — Team 54</title>
+  <meta name="description" content="Hi!ckathon 2026 (AI & Democracy) — Team 54: predicting the valence and arousal of parliamentary speeches without labels, and comparing five parliaments.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#top">Team 54 <span>· Hi!ckathon 2026</span></a>
+  <button class="menu-btn" aria-label="Open menu" aria-expanded="false">☰</button>
+  <nav class="nav">
+    <a href="#results">Results</a>
+    <a href="#method">Method</a>
+    <a href="#comparator">Comparator</a>
+    <a href="#failures">What failed</a>
+    <a href="#parliaments">Parliaments</a>
+    <a href="#whitepaper">White paper</a>
+    <a href="#team">Team</a>
+  </nav>
+  <button class="theme-btn" aria-label="Toggle dark mode" title="Toggle dark mode">◐</button>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <p class="eyebrow">Hi!ckathon 2026 · Hi! PARIS · theme <em>AI &amp; Democracy</em></p>
+    <h1>Predicting the emotion of parliamentary debates <span class="accent">without labels</span></h1>
+    <p class="lead">372,812 speeches from the French National Assembly and Senate, the UK House of Commons and the US
+      Congress. No training labels, 24 leaderboard submissions per target, scores rounded to 0.01. We measured,
+      distilled, and queried the leaderboard sparingly — then compared five parliaments, with Italy added.</p>
+    <div class="kpis">
+      <div class="kpi"><span class="kpi-val" data-count="0.64">0.64</span><span class="kpi-lab">Valence · CCC</span><span class="kpi-sub">from 0.27</span></div>
+      <div class="kpi"><span class="kpi-val" data-count="0.60">0.60</span><span class="kpi-lab">Arousal · CCC</span><span class="kpi-sub">from 0.13</span></div>
+      <div class="kpi"><span class="kpi-val">1.3 M</span><span class="kpi-lab">speeches compared</span><span class="kpi-sub">5 parliaments, 1988–2026</span></div>
+      <div class="kpi"><span class="kpi-val">0</span><span class="kpi-lab">pre-trained models</span><span class="kpi-sub">CPU only, 10k rows in ~15 s</span></div>
+    </div>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section id="results" class="block">
+    <h2>1 · Results: how the score climbed</h2>
+    <p>Every point is a leaderboard submission that became our new best. Hover or tap a point to see what changed.
+      The metric is Lin's concordance correlation coefficient (CCC): it rewards both the right <em>ranking</em> of
+      speeches and the right <em>scale</em> (mean and spread).</p>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-series="valence" role="tab" aria-selected="true">Valence</button>
+      <button class="tab" data-series="arousal" role="tab" aria-selected="false">Arousal</button>
+    </div>
+    <div class="chart-card">
+      <svg id="path-chart" viewBox="0 0 760 320" role="img" aria-label="Leaderboard score by submission"></svg>
+      <div id="path-tip" class="tip" hidden></div>
+    </div>
+    <p class="note">Valence: Antoine. Arousal: Axelle. Both pipelines share the same ideas (lexicon score → distillation →
+      probe calibration → speech length) and run live on 10,000 rows in an assessment notebook that recomputes every step.</p>
+  </section>
+
+  <!-- ============ METHOD ============ -->
+  <section id="method" class="block">
+    <h2>2 · Method: one score, then three layers</h2>
+    <div class="formula">CCC = 2ρσ<sub>p</sub>σ<sub>y</sub> / (σ<sub>p</sub>² + σ<sub>y</sub>² + (μ<sub>p</sub> − μ<sub>y</sub>)²) = ρ × scale factor</div>
+    <p>Since CCC is a correlation times a scale factor, we tuned the <strong>ranking</strong> and the <strong>scale</strong>
+      separately. Without labels there is no cross-validation, so every submission had to be informative.</p>
+
+    <div class="steps">
+      <article class="step">
+        <span class="step-n">1</span>
+        <h3>Base score (no learning)</h3>
+        <ul>
+          <li><b>NRC VAD v2.1 lexicon + negation</b>: after “not / ne… pas”, a word's valence v becomes 1 − v. <span class="gain">+0.04</span></li>
+          <li><b>Second measure on the original French text</b> (translated lexicon, Snowball stems), averaged with the organisers' measure made on a translation: two independent noises cancel out. <span class="gain">+0.04</span></li>
+          <li><b>Courtesy &amp; procedure filter</b> (“hon. Friend”, “amendment”) and <b>VADER</b> for English. <span class="gain">+0.04</span></li>
+          <li><b>Empirical-Bayes shrinkage</b>: s = (n·m + k·μ)/(n + k), k = 5. A 3-word speech is mostly noise (median speech: 37 words).</li>
+        </ul>
+      </article>
+      <article class="step">
+        <span class="step-n">2</span>
+        <h3>Distillation: denoising our own score</h3>
+        <p>A model learns to reproduce <em>our score</em> — there is no label to learn — from another view of the speech.
+          Trained once on 300,000 <em>training</em> speeches, it keeps what consistently explains the score and drops
+          speech-specific noise.</p>
+        <ul>
+          <li><b>“Meaning” view</b>: LightGBM on the 50 GloVe features (R² 0.58). <span class="gain">+0.02</span> valence, <span class="gain">+0.03</span> arousal</li>
+          <li><b>“Words” view</b>: TF-IDF (100,000 terms) + ridge regression (R² 0.77). Readable weights: <i>merci, great, hope</i> vs <i>war, honteux, crisis</i>. <span class="gain">+0.01</span> valence, <span class="gain">+0.02</span> arousal</li>
+        </ul>
+      </article>
+      <article class="step">
+        <span class="step-n">3</span>
+        <h3>Calibration by probes</h3>
+        <p>A <em>probe</em> is a submission changed along a single axis, read with a grid fixed <em>before</em>
+          submitting. Shifting one parliament by +0.10 and solving the CCC equations gave the target mean per
+          parliament (0.474–0.498) and its spread (σ ≈ 0.08). <span class="gain">+0.02</span> (predicted 0.584, obtained 0.58)</p>
+      </article>
+      <article class="step">
+        <span class="step-n">4</span>
+        <h3>Length: a probe that discovers a variable</h3>
+        <p>Adding +1 × speech length dropped arousal from 0.53 to 0.20: <strong>short speeches are more emotional</strong>.
+          With the same calibration, the ratio of two scores gives the variable's correlation with the target, and thus its
+          optimal weight — without knowing the target's scale.</p>
+        <div class="formula small">CCC<sub>probe</sub> / CCC<sub>ref</sub> = (ρ₀ + λρ<sub>L</sub>) / (ρ₀ √(1 + λ² + 2λc))</div>
+        <p>Arousal: predicted 0.585, <strong>obtained 0.58</strong>. Valence: probe 0.31 → predicted 0.64–0.66,
+          <strong>obtained 0.64</strong>. Hypothesis: the target averages text chunks; an interjection (“Très bien !”)
+          is one strongly marked chunk, while long speeches average many neutral passages.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ COMPARATOR ============ -->
+  <section id="comparator" class="block">
+    <h2>3 · Deciding without labels: the comparator</h2>
+    <div class="two">
+      <div>
+        <p><b>Projection.</b> At a fixed scale, the ratio of two scores is the ratio of their correlations with the
+          target. Each scored recipe gets an <em>implied correlation</em>; combinations of known recipes are well
+          predicted (0.47 predicted, 0.46 obtained). But projection is blind to new information: distillation was
+          predicted at −0.002 and gained +0.02.</p>
+        <p><b>Spearman threshold, corrected.</b> Our first rule (“Spearman &gt; 0.98 = invisible change”) was wrong:
+          of the six pairs concerned, five moved the score.</p>
+        <p><b>Retained comparator.</b> Change size d = √(2(1 − r)) × efficiency ΔLB/d, measured on 13 pairs of our own
+          submissions: from −0.13 to +0.19. If d &lt; 0.07 the move is below rounding: we do not submit.
+          <strong>The comparator gives the size, the probe gives the direction.</strong></p>
+        <div class="calc">
+          <label for="r-input">Try it: correlation r between two submissions</label>
+          <input id="r-input" type="range" min="0.90" max="0.999" step="0.001" value="0.98">
+          <output id="r-out"></output>
+        </div>
+      </div>
+      <figure class="zoomable">
+        <img src="assets/img/comparator.png" alt="Score change versus change size for pairs of submissions" loading="lazy">
+        <figcaption>Score change vs change size for our valence submission pairs. Blue area: possible move predicted by the
+          comparator; dashed line: the former Spearman threshold.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ FAILURES ============ -->
+  <section id="failures" class="block">
+    <h2>4 · What did not work, and why</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Idea</th><th>ΔLB</th><th>Hypothesis</th></tr></thead>
+        <tbody>
+          <tr><td>Assumed target scale σ = 0.02</td><td class="neg">−0.10</td><td>The target is 4× more dispersed: the scale factor collapses.</td></tr>
+          <tr><td>NRC dominance (arousal)</td><td class="neg">−0.05</td><td>Implied correlation ≈ 0: another emotional axis.</td></tr>
+          <tr><td>Signed negativity (arousal)</td><td class="neg">−0.03</td><td>A negative speech is not judged more aroused.</td></tr>
+          <tr><td>Extended courtesy list, no VADER</td><td class="neg">−0.02</td><td>Removes meaningful words; VADER was the engine.</td></tr>
+          <tr><td>French VADER</td><td class="neg">−0.02</td><td>English rules poorly transposed to French.</td></tr>
+          <tr><td>Distillations only (valence)</td><td class="neg">−0.02</td><td>The base score carries its own information.</td></tr>
+          <tr><td>More GloVe distillation</td><td>0</td><td>An already exploited direction saturates.</td></tr>
+          <tr><td>Denoiser trained on the test set</td><td>—</td><td>r = 0.999: it copies its input (dropped before submitting).</td></tr>
+          <tr><td>Sitting smoothing (valence)</td><td>—</td><td>d = 0.08, weak signal: not submitted.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Re-examined one by one on the final recipe (15 variants), none of these ideas could move the score by more
+      than ±0.03, and all had a neutral or negative expected direction.</p>
+  </section>
+
+  <!-- ============ PARLIAMENTS ============ -->
+  <section id="parliaments" class="block">
+    <h2>5 · Comparing parliaments</h2>
+    <p>Four notebooks put five parliaments side by side (France ×2, UK, US, Italy — 1,308,290 speeches).
+      Pick a notebook to read its findings.</p>
+    <div class="tabs nb-tabs" role="tablist">
+      <button class="tab active" data-nb="nb03" role="tab" aria-selected="true">03 · First look</button>
+      <button class="tab" data-nb="nb04" role="tab" aria-selected="false">04 · Native recompute</button>
+      <button class="tab" data-nb="nb05" role="tab" aria-selected="false">05 · Length × emotion</button>
+      <button class="tab" data-nb="nb06" role="tab" aria-selected="false">06 · Circumplex</button>
+    </div>
+
+    <div class="nb-panel" id="nb03">
+      <h3>How much, how long, how emotional?</h3>
+      <ul class="findings">
+        <li><b>Coverage differs</b>: UK from 1988 (to 2019), US from 1994, Senate from 1996, Assembly and Italy from 2006–07.
+          A fair five-way comparison is only possible on <b>2007–2019</b>, using shares and medians, never totals.</li>
+        <li><b>English-speaking chambers are more verbose</b>: median 69 words (UK) and 37 (US) vs 12–17 elsewhere.</li>
+        <li><b>Lexicon valence</b>: US (0.575), UK (0.567) and Italy (0.566) above the Assembly (0.551) and the Senate (0.538);
+          arousal barely differs (0.465–0.472). Differences inside a parliament dwarf those between parliaments.</li>
+        <li><b>Exclamation marks</b>: about 1 speech in 4 in the French chambers, 5.5% in Italy, &lt; 0.4% in the UK and US —
+          partly a transcription habit, not only heated debates.</li>
+      </ul>
+      <div class="gallery">
+        <figure class="zoomable"><img src="assets/img/nb03_coverage.png" alt="Speeches per year by parliament" loading="lazy"><figcaption>Years covered by each parliament.</figcaption></figure>
+        <figure class="zoomable"><img src="assets/img/nb03_length.png" alt="Speech length box plots" loading="lazy"><figcaption>Speech length (words).</figcaption></figure>
+        <figure class="zoomable"><img src="assets/img/nb03_tone.png" alt="Lexicon valence and arousal box plots" loading="lazy"><figcaption>Lexicon valence and arousal.</figcaption></figure>
+        <figure class="zoomable"><img src="assets/img/nb03_time.png" alt="Yearly median valence and arousal" loading="lazy"><figcaption>Yearly medians, 1995–2025.</figcaption></figure>
+        <figure class="zoomable"><img src="assets/img/nb03_exclamation.png" alt="Share of speeches with an exclamation mark" loading="lazy"><figcaption>Share of speeches with at least one “!”.</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="nb-panel" id="nb04" hidden>
+      <h3>Correcting the translation bias</h3>
+      <p>The organisers scored French and Italian speeches on an <b>English machine translation</b>. We rebuilt NRC VAD v2.1
+        for French and Italian (13,290 FR and 13,884 IT words + Snowball stems), validated the scorer on the English
+        chambers (r = 0.978–0.993 with the official scores), then rescored the native text.</p>
+      <div class="table-wrap">
+        <table class="sortable">
+          <thead><tr><th>Parliament</th><th>Valence: translated → native</th><th>Arousal: translated → native</th><th>r (valence)</th><th>r (arousal)</th></tr></thead>
+          <tbody>
+            <tr><td>French Assembly</td><td>0.550 → 0.567</td><td>0.454 → 0.428</td><td>0.48</td><td>0.21</td></tr>
+            <tr><td>French Senate</td><td>0.543 → 0.570</td><td>0.454 → 0.420</td><td>0.43</td><td>0.14</td></tr>
+            <tr><td>Italy</td><td>0.569 → 0.620</td><td>0.472 → 0.444</td><td>0.38</td><td>0.49</td></tr>
+            <tr><td>UK Commons</td><td>0.570 → 0.574</td><td>0.467 → 0.468</td><td>0.98</td><td>0.99</td></tr>
+            <tr><td>US Congress</td><td>0.578 → 0.580</td><td>0.470 → 0.471</td><td>0.99</td><td>0.99</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><b>Finding</b>: translation inflates Romance arousal and depresses Romance valence; the English chambers barely
+        move, which confirms the calibration. Once corrected, French and Italian debates are lexically <em>calmer and more
+        positive</em>. The low speech-level correlations (0.14–0.49) show that translation reshuffles which speeches look emotional.</p>
+      <div class="gallery">
+        <figure class="zoomable"><img src="assets/img/nb04_distributions.png" alt="Translated versus native score distributions" loading="lazy"><figcaption>Translated vs native distributions.</figcaption></figure>
+        <figure class="zoomable"><img src="assets/img/nb04_yearly.png" alt="Yearly medians, translated versus native" loading="lazy"><figcaption>Yearly medians, translated vs native.</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="nb-panel" id="nb05" hidden>
+      <h3>Emotional intensity and speech length (testing Yann Algan's “parliamentary fever”)</h3>
+      <p>Romance bloc (France, Italy) vs Anglo-Saxon bloc (UK, US), speeches of 15 to 250 words, emotion standardised
+        <em>within</em> each parliament to neutralise lexicon differences between languages.</p>
+      <ul class="findings">
+        <li><b>Normalised emotionality rises with length</b> in France, Italy and the UK: from about −0.2 to −0.3 below 50 words
+          up to +0.15 to +0.19 around 150–200 words.</li>
+        <li><b>The US Congress stays flat</b> near zero whatever the length.</li>
+        <li>Note: this uses lexicon intensity; our prediction task found the opposite for the <em>target</em> (short
+          speeches score higher) — the official scores average text chunks, so a one-chunk interjection weighs fully.</li>
+      </ul>
+      <div class="gallery single">
+        <figure class="zoomable"><img src="assets/img/nb05_length_emotion.png" alt="Emotion versus speech length, both directions" loading="lazy"><figcaption>Left: length by emotional intensity. Right: emotional intensity by length (FR/IT vs US/UK). Figure labels are in French.</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="nb-panel" id="nb06" hidden>
+      <h3>Valence × arousal circumplex: Romance vs Anglo-Saxon</h3>
+      <p>Using the native scores of notebook 04 and Russell's circumplex (arousal on x, valence on y).</p>
+      <ul class="findings">
+        <li><b>Romance chambers are calmer</b>: arousal 0.416–0.436 vs 0.470 for the UK and US, with similar valence (0.58).</li>
+        <li><b>Romance speeches are more dispersed</b> (valence SD 0.081 vs 0.046): shorter turns, more extreme scores.</li>
+        <li><b>Shift vectors</b>: rescoring the native text moves France and Italy left (calmer) and up (more positive);
+          the UK and US stay put. The result holds for all three native variants (exact, stemmed, without courtesy words).</li>
+      </ul>
+      <div class="gallery">
+        <figure class="zoomable wide"><img src="assets/img/nb06_circumplex.png" alt="Circumplex centroids and density contours" loading="lazy"><figcaption>Centroids with ±1 SD ellipses (left) and density contours (right).</figcaption></figure>
+        <figure class="zoomable"><img src="assets/img/nb06_shift.png" alt="Translation-to-native shift vectors" loading="lazy"><figcaption>Translation → native shift vectors.</figcaption></figure>
+        <figure class="zoomable"><img src="assets/img/nb06_variants.png" alt="Robustness across three native variants" loading="lazy"><figcaption>Robustness across the three native variants.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ WHITE PAPER ============ -->
+  <section id="whitepaper" class="block">
+    <h2>6 · White paper: <em>Politics-as-a-Service</em></h2>
+    <div class="two">
+      <div>
+        <p class="lead-small"><b>Structure over culture.</b> Across 1,308,290 speeches, institutional design shapes speech far
+          more than national temperament, and differences inside a parliament dwarf differences between nations.</p>
+        <ul class="findings">
+          <li><b>A translation artefact</b>: English translation inflates Romance arousal by +0.026 to +0.038 and depresses valence
+            by 0.016 to 0.051. Corrected, Romance chambers are calmer and more positive despite shorter, far more exclamatory turns.</li>
+          <li><b>Two forms of “Politics-as-a-Service”</b>: longer, higher-arousal floor monologues in the US Congress feed cable news and
+            fundraising; rapid-fire, exclamatory micro-interventions in party-list systems (15 words, 23% “!” in France) feed short clips.</li>
+          <li><b>The real risk</b> is not loud floor debate but algorithmic incentives invading the back-stage of compromise — and the
+            “hyperinflation of outrage” that makes citizens disengage.</li>
+          <li><b>Guardrails for AI monitoring</b>: score in native languages, control for government/opposition roles and topic, strip
+            procedural boilerplate, compare on the common time window, and remember that sarcasm needs audio-visual context.</li>
+        </ul>
+      </div>
+      <aside class="pdf-card">
+        <p class="pdf-title">Politics-as-a-Service: Algorithmic Spectacle, Emotional Rhetoric, and Democratic Resilience (1988–2026)</p>
+        <a class="btn" href="assets/white_paper_parliamentary_rhetoric.pdf" target="_blank" rel="noopener">Read the white paper (PDF)</a>
+        <a class="btn ghost" href="https://github.com/beltzantoine05/hickathon2026" target="_blank" rel="noopener">Code &amp; notebooks on GitHub</a>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ LIMITS ============ -->
+  <section class="block">
+    <h2>7 · Limitations and biases</h2>
+    <div class="cards">
+      <div class="card"><h3>Circularity</h3><p>Distillation also reproduces the biases of our score: it denoises, it does not correct.</p></div>
+      <div class="card"><h3>Language</h3><p>French goes through a translated lexicon; courtesy conventions differ across parliaments; “!” reflects transcription habits.</p></div>
+      <div class="card"><h3>Leaderboard</h3><p>The final evaluation uses another extract: we only tuned a few global quantities (±0.015 precision) to avoid overfitting it.</p></div>
+      <div class="card"><h3>Length</h3><p>A form effect that may reflect how the target was built rather than the emotion expressed.</p></div>
+    </div>
+  </section>
+
+  <!-- ============ TEAM ============ -->
+  <section id="team" class="block">
+    <h2>Team 54</h2>
+    <ul class="team">
+      <li>Sofian <b>BOUTAYEB</b></li>
+      <li>Tsiory <b>RAKOTOHARILALAO</b></li>
+      <li>Axelle <b>BENFREDJ</b></li>
+      <li>Antoine <b>BELTZ</b></li>
+      <li>Teodor André <b>MISUN</b></li>
+    </ul>
+    <p class="note">Resources: NRC VAD lexicon v2.1 and its French/Italian tables, NLTK (VADER, Snowball), scikit-learn, LightGBM.
+      No pre-trained model, no AutoML. Code under LGPL v3.</p>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>The present code is developed during a contest called “HI!CKATHON” organized at the request of HEC Paris and Institut
+    Polytechnique de Paris, in the context of the Hi! PARIS Center. · Team 54 · 2026</p>
+</footer>
+
+<div class="lightbox" hidden><img alt=""><button aria-label="Close">×</button></div>
+<script src="app.js"></script>
+</body>
+</html>

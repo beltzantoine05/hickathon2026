@@ -1,0 +1,174 @@
+% Hi!ckathon 2026 -- scientific article (2 pages max). Compile: pdflatex article.tex (twice).
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern,microtype}
+\usepackage[a4paper,margin=1.8cm,top=1.6cm,bottom=1.8cm,columnsep=0.8cm]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,multicol,enumitem,xcolor,array}
+\usepackage[font=footnotesize,labelfont=bf,skip=2pt,hypcap=false]{caption}
+\usepackage[compact]{titlesec}
+\usepackage[hidelinks]{hyperref}
+\titleformat{\section}{\normalsize\bfseries\color{black!85}}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\small\bfseries\itshape}{\thesubsection}{0.4em}{}
+\titlespacing*{\section}{0pt}{9pt}{3pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\setlist{itemsep=2pt,topsep=2pt,parsep=0pt,leftmargin=1.3em}
+\setlength{\parskip}{4pt}\setlength{\parindent}{0pt}\linespread{1.04}
+\setlength{\abovedisplayskip}{5pt}\setlength{\belowdisplayskip}{5pt}
+\setlength{\abovedisplayshortskip}{1pt}\setlength{\belowdisplayshortskip}{1pt}
+\setlength{\textfloatsep}{8pt}\setlength{\floatsep}{8pt}\setlength{\intextsep}{8pt}
+\newcommand{\lb}[1]{\textbf{#1}}
+\pagestyle{empty}
+
+\begin{document}
+\begin{center}
+{\large\bfseries Predicting the emotion of parliamentary debates without labels:\\
+measure, distil, and query the leaderboard sparingly}\\[4pt]
+{\small Antoine \textsc{Beltz}, Axelle \textsc{Benfredj}, Teodor André \textsc{Mišun}, Sofian \textsc{Boutayeb},
+Tsiory \textsc{Rakotoharilalao}}\\[1pt]
+{\small Group no.\,54 -- Hi!ckathon 2026, theme \emph{AI \& Democracy} \quad·\quad Valence: CCC \lb{0.64} \quad·\quad Arousal: CCC \lb{0.60}}
+\end{center}
+\vspace{2pt}
+
+\begin{multicols}{2}
+
+\noindent\textbf{Abstract.} We had to predict the valence and arousal of 372,812 parliamentary speeches (French
+National Assembly and Senate, UK House of Commons, US Congress) without any label, with 24 submissions per target and
+scores rounded to 0.01. We build a score from lexicons and rules, denoise it by \emph{distillation}, and calibrate it
+with leaderboard \emph{probes}. A comparator estimates what a submission can teach us before we spend it. Result: from
+0.27 to \lb{0.64} in valence, from 0.13 to \lb{0.60} in arousal.
+
+\section{Problem and constraints}
+The target is the mean emotion of the chunks of a speech, on $[0,1]$. We have 214 precomputed features (NRC VAD on an
+English translation, GloVe, punctuation, negation\dots) and the original text. The metric is Lin's
+CCC~\cite{lin}:
+\[
+\mathrm{CCC}=\frac{2\rho\,\sigma_p\sigma_y}{\sigma_p^2+\sigma_y^2+(\mu_p-\mu_y)^2}
+=\rho\times\underbrace{C_b(\mu_p,\sigma_p)}_{\text{scale}} .
+\]
+Hence three principles: with no cross-validation, every submission must be \emph{informative}; ranking ($\rho$) and
+scale ($C_b$) are tuned separately; pre-trained models and AutoML are forbidden, but auxiliary models trained without
+the target are allowed (confirmed in writing by the moderators). The final evaluation uses a different extract of the
+test set than the leaderboard, so every transformation must be a fixed function of each speech, applied identically to
+any file.
+
+\textbf{Path (valence).} 0.27 (raw lexicon) $\to$ 0.40 (scale) $\to$ 0.44 (negation) $\to$ 0.50 (second French
+measure) $\to$ 0.54 (courtesy, VADER) $\to$ 0.56 (tuning) $\to$ 0.58 (calibration) $\to$ 0.61 (distillations)
+$\to$ \lb{0.64} (length), in 24 submissions including 6 probes.
+
+\section{Method: one score, then three layers}
+\subsection{The base score (no learning)}
+\begin{enumerate}
+\item \textbf{NRC VAD v2.1 lexicon}~\cite{nrc} with negation: after ``not / ne\dots pas'', a word's valence $v$
+becomes $1-v$. \emph{+0.04}.
+\item \textbf{Second measure on the original French text} (translated lexicon, Snowball stems), averaged with the
+organisers' measure, which goes through a translation: two independent noises cancel out. \emph{+0.04}.
+\item \textbf{Courtesy and procedure filter} (``hon.\ Friend'', ``amendment'': positive in the lexicon, neutral in
+meaning) and \textbf{VADER}~\cite{vader} for English. \emph{+0.04}.
+\item \textbf{Empirical-Bayes shrinkage}: $s=(n\,m+k\,\mu)/(n+k)$, $k=5$, $n$ = recognised words. Speeches are short
+(median 37 words): we estimate that 61\% of the variance of the raw lexicon score is word-sampling noise, to be
+removed before calibrating the scale.
+\end{enumerate}
+In arousal, the lexicon correlates only $\approx$0.2 with the target, so the base score is an equal-weight composite
+(lexicon, punctuation, ``heat'', procedural formulas).
+
+\subsection{Distillation: denoising our own score}
+A model learns to reproduce \emph{our score} from another view of the speech~\cite{hinton}. Trained once on 300,000
+training speeches, it keeps what consistently explains the score and drops the noise specific to each speech.
+Training on the train set rather than the test set prevents it from copying the noise of the rows it must smooth. The
+two views complement each other (correlation 0.78 between them): they smooth different noises.
+\begin{itemize}
+\item \textbf{``Meaning'' view}: LightGBM on the 50 GloVe features ($R^2$ 0.58). \emph{+0.02} in valence,
+\emph{+0.03} in arousal.
+\item \textbf{``Words'' view}: TF-IDF (100,000 terms) and ridge regression ($R^2$ 0.77), with readable weights
+(\emph{merci, great} vs.\ \emph{war, honteux}). \emph{+0.01} in valence
+($0.3\,z_{\text{base}}+0.35\,z_{\text{GloVe}}+0.35\,z_{\text{text}}$), \emph{+0.02} in arousal.
+\end{itemize}
+
+\subsection{Calibration by probes}
+A \emph{probe} is a submission changed along a single axis, read with a grid fixed \emph{before} submitting. Shifting
+one parliament by $+0.10$, then solving the CCC equations, gives the target mean per parliament (0.474 to 0.498) and
+$\sigma_y\approx0.08$; each parliament gets a frozen affine map. \emph{+0.02} (predicted 0.584, obtained 0.58), and
+likewise in arousal. Rounding to 0.01 limits each mean to about $\pm0.015$, so we only calibrated global quantities.
+
+\subsection{Length: a probe that discovers a variable}
+Our score ignored speech length. In arousal, the probe $z_c(\text{score})+1\cdot z_c(\log n_{\text{words}})$ fell from
+0.53 to 0.20: the target is higher for \emph{short} speeches. With identical calibration, the ratio of the two scores
+gives the correlation $\rho_L$ of the variable with the target, without knowing $\sigma_y$:
+\[
+\frac{\mathrm{CCC}_{\text{probe}}}{\mathrm{CCC}_{\text{ref}}}=\frac{\rho_0+\lambda\rho_L}{\rho_0\sqrt{1+\lambda^2+2\lambda c}},
+\quad c=\mathrm{corr}(z_c(\text{score}),z_c(L)),
+\]
+hence the optimal weight. Arousal: predicted 0.585, \lb{obtained 0.58}. Valence: the probe gave 0.31, hence 0.64 to
+0.66 predicted; \lb{obtained 0.64}. Hypothesis: the target averages chunks; an interjection (``Très bien !'') fits in
+a single, strongly marked chunk, while a long speech averages many neutral passages. In arousal, a ``sitting'' term and
+a ``$\le$ 5 words'' indicator added another \emph{+0.02}.
+
+\section{Deciding without labels: the comparator}
+\textbf{Projection.} At fixed scale, the ratio of two scores equals the ratio of their correlations with the target:
+each scored recipe gets an \emph{implied correlation}, and a combination of known recipes is well predicted (predicted
+0.47, obtained 0.46). But projection is blind to new information: distillation was predicted at $-0.002$ and gained
+$+0.02$, by removing a noise shared by all our recipes.
+
+\textbf{Spearman threshold corrected.} Our rule ``Spearman $>0.98$ = invisible change'' was wrong: Spearman measures
+similarity, not whether the difference points toward the target. Of the six pairs concerned, five moved.
+
+\textbf{Retained comparator.} \emph{Change size} $d=\sqrt{2(1-r)}$ (distance between rankings, which bounds the
+correlation gap) $\times$ \emph{efficiency} $\Delta\mathrm{LB}/d$, measured on 13 submission pairs: from $-0.13$ to
+$+0.19$ (fig.~\ref{fig:comp}). If $d<0.07$, the move is below rounding: we do not submit. Above that, we need an
+independent reason to expect a gain. \emph{The comparator gives the size, the probe gives the direction.} Validated out
+of sample: a trial predicted between $-0.023$ and $+0.033$ lost $0.02$. Each efficiency carries a rounding noise of
+$\pm0.007/d$: small pairs are imprecise, hence a rule on size rather than a point prediction.
+
+\begin{center}\vspace{2pt}
+\includegraphics[width=\columnwidth]{comparator.png}
+\captionof{figure}{Score change vs.\ change size (submission pairs with the same calibration, valence). Blue area:
+predicted possible move; dashed line: former Spearman threshold.}\label{fig:comp}
+\end{center}
+
+\section{What did not work, and why}
+{\footnotesize\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.36\columnwidth}@{\hspace{4pt}}c@{\hspace{4pt}}>{\raggedright\arraybackslash}p{0.46\columnwidth}@{}}
+\toprule
+Idea & $\Delta$LB & Hypothesis \\ \midrule
+Assumed scale $\sigma=0.02$ & $-$0.10 & target 4 times more dispersed: $C_b$ collapses \\
+NRC dominance (arousal) & $-$0.05 & implied correlation $\approx0$: another axis \\
+Extended courtesy list, no VADER & $-$0.02 & removes meaningful words \\
+French VADER & $-$0.02 & English rules poorly transposed \\
+Signed negativity (arousal) & $-$0.03 & a negative speech is not more aroused \\
+Distillations only (valence) & $-$0.02 & the base score carries its own information \\
+More GloVe distillation & 0 & an already exploited direction saturates \\
+Denoiser trained on the test set & -- & $r=0.999$: it copies its input (dropped before submitting) \\
+Sitting smoothing (valence) & -- & $d=0.08$, weak signal ($r\approx0.1$): not submitted \\
+\bottomrule
+\end{tabular}}
+
+Re-examined one by one on the final recipe (15 variants), these ideas stay below $\pm0.03$ or have a negative expected
+direction: the distillations absorbed most of what the rules brought.
+
+\section{Limitations and biases}
+\begin{itemize}
+\item \textbf{Circularity}: distillation also reproduces the biases of our score; it denoises without correcting.
+\item \textbf{Language}: French goes through a translated lexicon; courtesy conventions differ across parliaments.
+\item \textbf{Leaderboard}: the final evaluation uses another extract; we only tune a few global quantities
+($\pm0.015$ precision) to limit overfitting.
+\item \textbf{Length}: a form effect, which may reflect how the target was built rather than emotion. Its weight is
+shared by the four parliaments, although the score--length link differs across them (Congress).
+\end{itemize}
+
+\section{Reproducibility and frugality}
+Everything runs on CPU: 10,000 speeches in 10 to 20\,s. The auxiliary models are frozen, and retraining them
+reproduces their predictions exactly. The assessment notebook recomputes every step, displays the source code of each
+function used, and checks equality with the submission. Resources: NRC VAD, NLTK (VADER, Snowball), scikit-learn,
+LightGBM. Code under the LGPL v3 licence.
+
+{\footnotesize
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}
+\bibitem{lin} L.~Lin. A concordance correlation coefficient to evaluate reproducibility. \emph{Biometrics}, 1989.
+\bibitem{nrc} S.~Mohammad. Obtaining reliable human ratings of valence, arousal, and dominance for 20,000 English words. \emph{ACL}, 2018.
+\bibitem{vader} C.~Hutto, E.~Gilbert. VADER: a parsimonious rule-based model for sentiment analysis. \emph{ICWSM}, 2014.
+\bibitem{hinton} G.~Hinton, O.~Vinyals, J.~Dean. Distilling the knowledge in a neural network. \emph{arXiv:1503.02531}, 2015.
+\end{thebibliography}}
+\end{multicols}
+\end{document}
